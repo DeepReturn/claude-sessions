@@ -9,6 +9,10 @@ const SAVED = HOME + '/Library/Application Support/Claude/claude-code-sessions'
 const CHECK_S = 5
 const SAVED_S = 30
 const RECENT_MS = 10 * 60000
+const SEEN_ASK_MS = 24 * 3600000
+
+const app = Application.currentApplication()
+app.includeStandardAdditions = true
 
 const names = dir => ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(dir, null)) || []
 const readJson = path => {
@@ -39,7 +43,8 @@ function readSaved(now) {
       if (!d) continue
       saved[path] = {
         fileAt: at, id: d.sessionId, title: d.title, cwd: d.originCwd || d.cwd || '', at: d.lastActivityAt || 0,
-        isAsking: !!d.standingAsk && !d.isArchived && (d.lastFocusedAt || 0) < (d.lastActivityAt || 0),
+        isAsking: !!d.standingAsk && !d.isArchived,
+        isSeen: (d.lastFocusedAt || 0) >= (d.lastActivityAt || 0),
       }
     }
   }
@@ -48,24 +53,57 @@ function readSaved(now) {
 
 const projectOf = cwd => cwd.split('/.claude/worktrees/')[0].split('/').filter(Boolean).pop() || ''
 
+// ps prints a running time as [[days-]hours:]minutes:seconds.
+function elapsedMs(text) {
+  const [clock, days] = text.split('-').reverse()
+  return ((Number(days) || 0) * 86400 + clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)) * 1000
+}
+
+// A session says "idle" as soon as its turn ends, also when a command or an agent
+// it started is still running. Finds those: { pid: start of the newest command }
+// and { Claude Code session id: last write of an agent }.
+function readBackground(cliIds) {
+  const commands = {}, agents = {}
+  const dirs = cliIds.filter(id => /^[\w-]+$/.test(id)).map(id => '"$HOME"/.claude/projects/*/' + id + '/subagents')
+  let text = ''
+  try {
+    text = app.doShellScript("ps -axww -o ppid=,etime=,command= | awk '/[s]hell-snapshots\\//{print \"C\", $1, $2}'; "
+      + (dirs.length ? 'find ' + dirs.join(' ') + " -name 'agent-*.jsonl' -mmin -2 -exec stat -f 'A %m %N' {} + 2>/dev/null; " : '') + 'true')
+  } catch (_) {}
+  const now = Date.now()
+  for (const line of text.split(/[\r\n]+/)) {
+    const [kind, a, ...rest] = line.split(' ')
+    if (kind === 'C') commands[a] = Math.max(commands[a] || 0, now - elapsedMs(rest[0]))
+    if (kind === 'A') {
+      const id = rest.join(' ').split('/subagents/')[0].split('/').pop()
+      agents[id] = Math.max(agents[id] || 0, Number(a) * 1000)
+    }
+  }
+  return { commands, agents }
+}
+
 function collect(now) {
   readSaved(now)
   const byId = {}
   for (const one of Object.values(saved)) byId[one.id] = one
   const rows = {}
   for (const one of Object.values(saved)) {
-    if (one.isAsking) rows[one.id] = { id: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs' }
+    if (one.isAsking && (!one.isSeen || now - one.at <= SEEN_ASK_MS)) rows[one.id] = { id: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs' }
   }
-  for (const name of names(LIVE)) {
-    if (!name.endsWith('.json')) continue
-    const d = readJson(LIVE + '/' + name)
-    if (!d || !d.pid || $.kill(d.pid, 0) !== 0) continue
-    const at = d.statusUpdatedAt || d.updatedAt || 0
+  const live = names(LIVE).filter(name => name.endsWith('.json')).map(name => [name, readJson(LIVE + '/' + name)])
+    .filter(([, d]) => d && d.pid && $.kill(d.pid, 0) === 0)
+  const { commands, agents } = readBackground(live.map(([, d]) => d.sessionId || ''))
+  for (const [name, d] of live) {
+    let at = d.statusUpdatedAt || d.updatedAt || 0
+    // An agent counts only if it wrote after the turn ended.
+    const background = commands[d.pid] || (agents[d.sessionId] > at + 5000 ? at : 0)
     const group = d.status === 'waiting' ? 'needs'
       : d.status === 'busy' ? 'working'
+      : background ? 'background'
       : now - at <= RECENT_MS ? 'finished' : ''
+    if (group === 'background') at = background
     const id = d.hostSessionId || ''
-    if (group === 'finished' && rows[id]) continue
+    if ((group === 'finished' || group === 'background') && rows[id]) continue
     if (group === '') continue
     rows[id || name] = {
       id, title: (byId[id] && byId[id].title) || d.name || 'Untitled session',
@@ -82,7 +120,8 @@ function ago(ms) {
   return min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'
 }
 
-const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['finished', 'Finished in the last 10 min']]
+const GROUPS = [['needs', 'Needs you'], ['working', 'Working'],
+  ['background', 'Still running in the background'], ['finished', 'Finished in the last 10 min']]
 
 ObjC.registerSubclass({
   name: 'ClaudeSessionsTarget',
@@ -128,12 +167,12 @@ function refresh() {
   addItem('Quit Claude Sessions', 'quitApp:')
 
   const needs = rows.filter(row => row.group === 'needs').length
-  const working = rows.filter(row => row.group === 'working').length
+  const working = rows.filter(row => row.group === 'working' || row.group === 'background').length
   const image = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription(needs ? 'bell.badge.fill' : 'terminal', 'Claude Sessions')
   item.button.image = image
   item.button.imagePosition = $.NSImageLeft
   item.button.title = needs ? ' ' + needs : working ? ' ' + working : ''
-  item.button.toolTip = needs + ' need you, ' + working + ' working'
+  item.button.toolTip = needs + ' need you, ' + working + ' running'
 }
 
 function run() {
