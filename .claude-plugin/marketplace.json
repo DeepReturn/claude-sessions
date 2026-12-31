@@ -1,0 +1,12 @@
+{
+  "name": "claude-sessions",
+  "description": "A panel of your Claude Code sessions: who needs you, who is working, who just finished",
+  "owner": { "name": "DeepReturn" },
+  "plugins": [
+    {
+      "name": "session-board",
+      "source": "./session-board",
+      "description": "Adds a Sessions panel to the Claude desktop app. Open it with /sessions."
+    }
+  ]
+}
