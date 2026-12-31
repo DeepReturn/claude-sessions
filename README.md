@@ -35,7 +35,11 @@ It downloads the source, builds `Claude Sessions.app` on your Mac, puts it in `~
 
 You can read [install.sh](install.sh) first. To build from a copy you already have, run `bash session-menu-bar/build.sh`.
 
-The number next to the icon is how many sessions need you or, if none do, how many are working. Click a session to open it in Claude.
+The number next to the icon is how many sessions need you or, if none do, how many are running. Click a session to open it in Claude.
+
+**Still running in the background** lists sessions whose turn has ended while a command or an agent they started is still going. A forgotten preview server shows up here too, until it is stopped.
+
+A session you have opened but not answered stays under **Needs you** for 24 hours after its last activity.
 
 To start it at login, add it in System Settings > General > Login Items.
 
@@ -62,10 +66,12 @@ claude plugin marketplace remove claude-sessions
 
 ## What it reads
 
-The menu bar app reads two folders. It sends nothing and doesn't change your Claude files.
+The menu bar app sends nothing and doesn't change your Claude files. It reads two folders:
 
 - `~/.claude/sessions`
 - `~/Library/Application Support/Claude/claude-code-sessions`
+
+To find background work, it also looks at the list of running processes (`ps`) and at when agent files in `~/.claude/projects` last changed. It doesn't open those files.
 
 The panel asks the desktop app for its session list. It opens a session with the macOS `open` command.
 
@@ -73,6 +79,7 @@ The panel asks the desktop app for its session list. It opens a session with the
 
 - Both parts rely on internal Claude files and links. A Claude update can break them.
 - The "waiting for permission" state hasn't been seen live yet, so it may not show up correctly.
+- The menu bar app doesn't show cloud sessions, or programs that have detached from the session that started them.
 - The app isn't notarized. Build it yourself instead of using a copy someone sends you.
 
 ## Development
