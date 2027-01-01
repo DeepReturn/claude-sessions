@@ -10,7 +10,6 @@ const HEIGHT = 640
 
 ObjC.registerSubclass({
   name: 'ClaudeSessionsTarget',
-  protocols: ['WKScriptMessageHandler', 'WKNavigationDelegate', 'NSPopoverDelegate'],
   methods: {
     'pressIcon:': {
       types: ['void', ['id']],
@@ -18,7 +17,7 @@ ObjC.registerSubclass({
         const event = $.NSApplication.sharedApplication.currentEvent
         const isRight = !event.isNil() && (Number(event.type) === $.NSEventTypeRightMouseDown
           || (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0)
-        if (isRight) quitMenu.popUpMenuPositioningItemAtLocationInView(null, $.NSMakePoint(0, item.button.bounds.size.height + 4), item.button)
+        if (isRight) quitMenu.popUpMenuPositioningItemAtLocationInView($(), $.NSMakePoint(0, item.button.bounds.size.height + 4), item.button)
         else if (popover.isShown) popover.close
         // The press that closes the popover also arrives here, and must not open it again.
         else if (Date.now() - closedAt > 200) openOverview()
@@ -44,6 +43,7 @@ ObjC.registerSubclass({
   },
 })
 
+// For an object that is left out, pass $(): null would arrive as an object of its own.
 // Cocoa alone doesn't keep these alive, so they stay here for as long as the app runs.
 let target, item, quitMenu, popover, web
 let isLoaded = false
@@ -112,7 +112,7 @@ function draw() {
   // The data becomes part of a script, so nothing in it may end the script.
   const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, sessions: rows })
     .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
-  web.evaluateJavaScriptCompletionHandler('render(' + data + ')', null)
+  web.evaluateJavaScriptCompletionHandler('render(' + data + ')', $())
 }
 
 function openOverview() {
@@ -131,7 +131,7 @@ function pagePath() { return $.NSBundle.mainBundle.pathForResourceOfType('overvi
 
 function loadPage() {
   isLoaded = false
-  web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), null)
+  web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), $())
 }
 
 const ON_ESCAPE = `addEventListener('keydown', event => {
@@ -174,7 +174,7 @@ function run() {
 let dumpTo = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CLAUDE_SESSIONS_DUMP'))
 function dump(path) {
   openOverview()
-  web.takeSnapshotWithConfigurationCompletionHandler(null, image => {
+  web.takeSnapshotWithConfigurationCompletionHandler($(), image => {
     $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
       .representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(path + '.png', true)
     web.evaluateJavaScriptCompletionHandler('document.body.innerText', text => {

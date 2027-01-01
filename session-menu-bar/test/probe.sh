@@ -21,7 +21,8 @@ function run() {
   step('open', () => { openOverview(); return popover.isShown })
   step('spin', () => { spin(2); return popover.isShown })
   step('eval', () => { let got = 'none'; web.evaluateJavaScriptCompletionHandler('1+1', (r, e) => { got = ObjC.unwrap(r) }); spin(2); return got })
-  step('shot', () => { let got = 'none'; web.takeSnapshotWithConfigurationCompletionHandler(null, (image, e) => { got = image.isNil() ? 'nil' : image.size.width + 'x' + image.size.height }); spin(3); return got })
+  step('eval nil', () => { web.evaluateJavaScriptCompletionHandler('document.title = "x"', $()); spin(1); return ObjC.unwrap(web.title) })
+  step('shot', () => { let got = 'none'; web.takeSnapshotWithConfigurationCompletionHandler($(), (image, e) => { got = image.isNil() ? 'nil' : image.size.width + 'x' + image.size.height }); spin(3); return got })
   step('frame', () => JSON.stringify(item.button.window.frame))
   return out.join('\n')
 }
@@ -64,8 +65,7 @@ see() {
 osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get value of static texts of windows" 2>&1
 osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {description, position, size} of menu bar items of menu bars" 2>&1
 act consts
-POS=$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {position, size} of menu bar item 1 of menu bar 1" 2>&1)
-[[ "$POS" =~ ^[0-9-]+, ]] || POS=$(echo "menu bar 1 failed: $POS" >&2; osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {position, size} of menu bar item 1 of menu bar 2" 2>&1)
+POS=$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {position, size} of menu bar item 1 of menu bar 2" 2>&1)
 echo "icon at: $POS"
 IFS=', ' read -r X Y W H <<< "$POS"
 X=$((X + W / 2)); Y=$((Y + H / 2))
