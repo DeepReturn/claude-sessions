@@ -1,5 +1,5 @@
 // Runs the menu bar app under Node with stand-ins for the parts of macOS it uses, so the
-// tests go through the real script, from the files it reads to the menu it builds.
+// tests go through the real script, from the files it reads to what it tells the page to show.
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
@@ -13,6 +13,11 @@ const SAVED = HOME + '/Library/Application Support/Claude/claude-code-sessions/a
 const nil = { isNil: () => true }
 const some = value => ({ isNil: () => false, ...value })
 const box = value => ({ isNil: () => false, value })
+const GROUPS = { needs: 'Needs you', working: 'Working', background: 'Still running in the background', finished: 'Finished in the last 10 min' }
+function ago(ms) {
+  const min = Math.floor(ms / 60000)
+  return min < 1 ? 'now' : min < 60 ? min + ' min' : min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'
+}
 
 function fakeMac(now) {
   const mac = {
@@ -22,7 +27,9 @@ function fakeMac(now) {
     apps: {}, // pid: { path, policy }
     ps: '', // what the shell command prints
     commands: [], opened: [], notifications: [], prefs: {}, isQuit: false,
-    menu: [], button: { performClick() {} },
+    page: null, // what render() in the page got last
+    pageText: '<!DOCTYPE html>', event: { type: 1, modifierFlags: 0 }, menusShown: 0,
+    button: { bounds: { size: { height: 24 } }, sendActionOn() {} },
   }
 
   const entries = dir => [...new Set(Object.keys(mac.files)
@@ -35,6 +42,26 @@ function fakeMac(now) {
     registerSubclass: spec => {
       mac.methods = spec.methods
       $[spec.name] = { alloc: { init: {} } }
+    },
+  }
+  const call = (name, ...args) => mac.methods[name].implementation(...args)
+
+  const web = {
+    window: { makeFirstResponder() {} },
+    loadHTMLStringBaseURL: html => { mac.loaded = ObjC.unwrap(html) },
+    evaluateJavaScriptCompletionHandler: script => {
+      mac.script = script
+      vm.runInNewContext(script, { render: data => { mac.page = JSON.parse(JSON.stringify(data)) } })
+    },
+    get stopLoading() { mac.isStopped = true; return undefined },
+  }
+  const popover = mac.popover = {
+    isShown: false,
+    showRelativeToRectOfViewPreferredEdge() { popover.isShown = true },
+    get close() {
+      if (popover.isShown) call('popoverWillClose:')
+      popover.isShown = false
+      return undefined
     },
   }
 
@@ -56,17 +83,27 @@ function fakeMac(now) {
       ? some({ activationPolicy: mac.apps[pid].policy, bundleURL: some({ path: box(mac.apps[pid].path) }) }) : nil) },
     NSURL: { URLWithString: text => text, fileURLWithPath: one => 'file://' + one },
     NSWorkspace: { sharedWorkspace: { openURL: url => mac.opened.push(url) } },
-    NSApplication: { sharedApplication: { terminate: () => { mac.isQuit = true } } },
+    NSApplication: { sharedApplication: {
+      terminate: () => { mac.isQuit = true }, activateIgnoringOtherApps() {},
+      get currentEvent() { return some(mac.event) },
+    } },
+    NSEventTypeRightMouseDown: 3, NSEventModifierFlagControl: 1 << 18,
+    NSMakeRect() {}, NSMakeSize() {}, NSMakePoint() {},
+    NSBundle: { mainBundle: { pathForResourceOfType: (name, type) => `/App/${name}.${type}` } },
+    WKWebViewConfiguration: { alloc: { init: {
+      preferences: {}, userContentController: { addScriptMessageHandlerName() {}, addUserScript() {} },
+    } } },
+    WKWebsiteDataStore: {},
+    WKUserScript: { alloc: { initWithSourceInjectionTimeForMainFrameOnly() {} } },
+    WKWebView: { alloc: { initWithFrameConfiguration: () => web } },
+    NSViewController: { alloc: { init: {} } },
+    NSPopover: { alloc: { init: popover } },
     NSProcessInfo: { processInfo: { environment: { objectForKey: () => nil } } },
     NSImage: { imageWithSystemSymbolNameAccessibilityDescription: name => ({ name }) },
     NSStatusBar: { systemStatusBar: { statusItemWithLength: () => ({ button: mac.button }) } },
-    NSMenuItem: {
-      alloc: { initWithTitleActionKeyEquivalent: (title, action) => ({ title, action }) },
-      sectionHeaderWithTitle: title => ({ title, isHeader: true }),
-      separatorItem: { title: '-' },
-    },
-    NSMenu: { alloc: { get init() {
-      return { addItem: one => mac.menu.push(one), get removeAllItems() { mac.menu.length = 0; return undefined } }
+    NSMenu: { alloc: { init: {
+      addItemWithTitleActionKeyEquivalent: () => ({}),
+      popUpMenuPositioningItemAtLocationInView: () => { mac.menusShown++ },
     } } },
   })
 
@@ -81,7 +118,19 @@ function fakeMac(now) {
   vm.runInContext(source, context, { filename: 'sessions.js' })
 
   return Object.assign(mac, {
-    run: () => context.run(),
+    // Starts the app, and opens the overview once its page has loaded.
+    run: () => {
+      mac.files['/App/overview.html'] = { text: mac.pageText, at: 0 }
+      context.run()
+      call('webView:didFinishNavigation:')
+      mac.press()
+    },
+    press: event => {
+      mac.event = { type: 1, modifierFlags: 0, ...event }
+      call('pressIcon:')
+    },
+    call,
+    send: (name, value) => call('userContentController:didReceiveScriptMessage:', null, { body: box({ name, value }) }),
     tick: seconds => { mac.now += seconds * 1000; context.idle() },
     elapsedMs: text => context.elapsedMs(text),
     // A session that is running now, as Claude Code writes it.
@@ -95,11 +144,15 @@ function fakeMac(now) {
       mac.files[`${SAVED}/${id}.json`] = { at: mac.now / 1000, text: JSON.stringify({
         sessionId: id, title: 'Title ' + id, cwd: '/Users/x/projects/shop', lastActivityAt: mac.now, ...fields }) }
     },
-    titles: () => mac.menu.map(one => one.title),
+    titles: () => Object.entries(GROUPS).flatMap(([group, title]) => {
+      const rows = mac.page.sessions.filter(row => row.group === group)
+        .map(row => `${row.title}  (${row.project}, ${ago(mac.page.now - row.at)})`)
+      return rows.length ? [title, ...rows] : []
+    }),
     click: title => {
-      const one = mac.menu.find(item => item.title.startsWith(title))
-      if (!one || !one.action) throw new Error('Nothing to click: ' + title)
-      mac.methods[one.action].implementation({ representedObject: one.representedObject })
+      const one = mac.page.sessions.find(row => row.title.startsWith(title))
+      if (!one || !one.opens) throw new Error('Nothing to click: ' + title)
+      mac.send('open', one.opens)
     },
   })
 }
