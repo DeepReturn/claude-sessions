@@ -114,9 +114,11 @@ test('a click opens a desktop session by its link', () => {
   const mac = fakeMac(NOW)
   mac.live(1, { status: 'busy', hostSessionId: 'local_1' })
   mac.live(2, { status: 'busy', hostSessionId: 'local_2?x=1', name: 'Odd' })
+  mac.live(3, { status: 'busy', hostSessionId: '/tmp/Other.app', name: 'Path' })
   mac.run()
   mac.click('Session 1')
-  mac.click('Odd')
+  assert.throws(() => mac.click('Odd'), /Nothing to click/)
+  assert.throws(() => mac.click('Path'), /Nothing to click/)
   assert.deepEqual(mac.opened, ['claude://claude.ai/epitaxy/local_1'])
 })
 
@@ -172,6 +174,22 @@ test('does not notify about sessions that already needed you when the app opened
   mac.run()
   mac.tick(5)
   assert.deepEqual(mac.notifications, [])
+})
+
+test('does not notify about a question that was just answered', () => {
+  const mac = fakeMac(NOW)
+  mac.prefs.notifyWhenNeeded = true
+  mac.save('local_1', { standingAsk: {} })
+  mac.live(1, { status: 'idle', hostSessionId: 'local_1' })
+  mac.run()
+  mac.live(1, { status: 'busy', hostSessionId: 'local_1' })
+  mac.tick(5)
+  mac.now += 1000
+  mac.save('local_1', { standingAsk: null })
+  mac.live(1, { status: 'idle', hostSessionId: 'local_1' })
+  mac.tick(4)
+  assert.deepEqual(mac.notifications, [])
+  assert.deepEqual(listed(mac).slice(0, 1), ['Finished in the last 10 min'])
 })
 
 test('quits from the menu', () => {
