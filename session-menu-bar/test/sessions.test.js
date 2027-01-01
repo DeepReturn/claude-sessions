@@ -21,7 +21,7 @@ test('groups sessions by need, newest first, and counts those that need you', ()
   mac.live(2, { status: 'busy' })
   mac.live(3, { status: 'waiting', statusUpdatedAt: NOW - 2 * HOUR })
   mac.live(4, { status: 'idle', statusUpdatedAt: NOW - 9 * MIN })
-  mac.live(5, { status: 'idle', statusUpdatedAt: NOW - 11 * MIN })
+  mac.live(5, { status: 'idle', statusUpdatedAt: NOW - 61 * MIN })
   mac.run()
   assert.deepEqual(listed(mac), [
     'Needs you', 'Session 3  (shop, 2 h)',
@@ -77,13 +77,13 @@ test('an ended turn does not hide an open question, but a new turn does', () => 
 
 test('shows background work after the turn has ended', () => {
   const mac = fakeMac(NOW)
-  const ended = NOW - 20 * MIN
+  const ended = NOW - 61 * MIN
   for (const pid of [1, 2, 3]) mac.live(pid, { status: 'idle', statusUpdatedAt: ended })
   const agent = (id, at) => `A ${at / 1000} /Users/x/.claude/projects/my shop/${id}/subagents/agent-1.jsonl`
   // 1 has a command, 2 an agent still writing, and 3 an agent that stopped with the turn.
   mac.ps = ['P 50 1', 'C 1 02:00:00', 'C 1 05:00', agent('cli-2', NOW - MIN), agent('cli-3', ended)].join('\r')
   mac.run()
-  assert.deepEqual(listed(mac), ['Still running in the background', 'Session 1  (shop, 5 min)', 'Session 2  (shop, 20 min)'])
+  assert.deepEqual(listed(mac), ['Still running in the background', 'Session 1  (shop, 5 min)', 'Session 2  (shop, 1 h)'])
   assert.equal(mac.button.title, ' 2')
 })
 
