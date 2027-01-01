@@ -1,5 +1,6 @@
 // Claude Sessions: a top bar icon listing the Claude sessions on this Mac.
-// Reads two sets of local files, writes nothing, and sends nothing anywhere.
+// Reads two sets of local files and sends nothing anywhere. The only thing it
+// stores is whether notifications are on.
 ObjC.import('Cocoa')
 ObjC.bindFunction('kill', ['int', ['int', 'int']])
 
@@ -10,6 +11,7 @@ const CHECK_S = 5
 const SAVED_S = 30
 const RECENT_MS = 10 * 60000
 const SEEN_ASK_MS = 24 * 3600000
+const NOTIFY = 'notifyWhenNeeded'
 
 const app = Application.currentApplication()
 app.includeStandardAdditions = true
@@ -61,25 +63,37 @@ function elapsedMs(text) {
 
 // A session says "idle" as soon as its turn ends, also when a command or an agent
 // it started is still running. Finds those: { pid: start of the newest command }
-// and { Claude Code session id: last write of an agent }.
+// and { Claude Code session id: last write of an agent }. Also { pid: parent pid }.
 function readBackground(cliIds) {
-  const commands = {}, agents = {}
+  const commands = {}, agents = {}, parents = {}
   const dirs = cliIds.filter(id => /^[\w-]+$/.test(id)).map(id => '"$HOME"/.claude/projects/*/' + id + '/subagents')
   let text = ''
   try {
-    text = app.doShellScript("ps -axww -o ppid=,etime=,command= | awk '/[s]hell-snapshots\\//{print \"C\", $1, $2}'; "
+    text = app.doShellScript("ps -axww -o pid=,ppid=,etime=,command= | awk '{print \"P\", $1, $2} /[s]hell-snapshots\\//{print \"C\", $2, $3}'; "
       + (dirs.length ? 'find ' + dirs.join(' ') + " -name 'agent-*.jsonl' -mmin -2 -exec stat -f 'A %m %N' {} + 2>/dev/null; " : '') + 'true')
   } catch (_) {}
   const now = Date.now()
   for (const line of text.split(/[\r\n]+/)) {
     const [kind, a, ...rest] = line.split(' ')
+    if (kind === 'P') parents[a] = Number(rest[0])
     if (kind === 'C') commands[a] = Math.max(commands[a] || 0, now - elapsedMs(rest[0]))
     if (kind === 'A') {
       const id = rest.join(' ').split('/subagents/')[0].split('/').pop()
       agents[id] = Math.max(agents[id] || 0, Number(a) * 1000)
     }
   }
-  return { commands, agents }
+  return { commands, agents, parents }
+}
+
+// A session outside the desktop app has no link. Finds the app it runs in, such as
+// Terminal or an editor: the nearest parent process that has a Dock icon. There is
+// none inside tmux or over SSH.
+function appOf(pid, parents) {
+  for (let i = 0; pid > 1 && i < 30; i++, pid = parents[pid]) {
+    const one = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid)
+    if (!one.isNil() && Number(one.activationPolicy) === 0 && !one.bundleURL.isNil()) return ObjC.unwrap(one.bundleURL.path)
+  }
+  return ''
 }
 
 function collect(now) {
@@ -88,11 +102,11 @@ function collect(now) {
   for (const one of Object.values(saved)) byId[one.id] = one
   const rows = {}
   for (const one of Object.values(saved)) {
-    if (one.isAsking && (!one.isSeen || now - one.at <= SEEN_ASK_MS)) rows[one.id] = { id: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs' }
+    if (one.isAsking && (!one.isSeen || now - one.at <= SEEN_ASK_MS)) rows[one.id] = { key: one.id, opens: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs' }
   }
   const live = names(LIVE).filter(name => name.endsWith('.json')).map(name => [name, readJson(LIVE + '/' + name)])
     .filter(([, d]) => d && d.pid && $.kill(d.pid, 0) === 0)
-  const { commands, agents } = readBackground(live.map(([, d]) => d.sessionId || ''))
+  const { commands, agents, parents } = readBackground(live.map(([, d]) => d.sessionId || ''))
   for (const [name, d] of live) {
     let at = d.statusUpdatedAt || d.updatedAt || 0
     // An agent counts only if it wrote after the turn ended.
@@ -106,7 +120,7 @@ function collect(now) {
     if ((group === 'finished' || group === 'background') && rows[id]) continue
     if (group === '') continue
     rows[id || name] = {
-      id, title: (byId[id] && byId[id].title) || d.name || 'Untitled session',
+      key: id || name, opens: id || appOf(d.pid, parents), title: (byId[id] && byId[id].title) || d.name || 'Untitled session',
       project: projectOf(d.cwd || ''), at, group,
     }
   }
@@ -131,8 +145,18 @@ ObjC.registerSubclass({
       types: ['void', ['id']],
       implementation: item => {
         const id = ObjC.unwrap(item.representedObject)
-        if (!/^local_[\w-]+$/.test(id)) return
-        $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString('claude://claude.ai/epitaxy/' + id))
+        const url = id.startsWith('/') ? $.NSURL.fileURLWithPath(id)
+          : /^local_[\w-]+$/.test(id) ? $.NSURL.URLWithString('claude://claude.ai/epitaxy/' + id) : null
+        if (url) $.NSWorkspace.sharedWorkspace.openURL(url)
+      },
+    },
+    'toggleNotify:': {
+      types: ['void', ['id']],
+      implementation: _ => {
+        const isOn = !notifies()
+        $.NSUserDefaults.standardUserDefaults.setBoolForKey(isOn, NOTIFY)
+        // Sent right away, so macOS asks for permission now and not at the first question.
+        if (isOn) notify('Notifications are on', 'You hear from Claude Sessions when a session needs you.')
       },
     },
     'quitApp:': { types: ['void', ['id']], implementation: _ => $.NSApplication.sharedApplication.terminate(null) },
@@ -141,11 +165,26 @@ ObjC.registerSubclass({
 })
 
 let target, item, menu
+let known // The sessions that needed you at the last look; unset before the first.
 
-function addItem(title, action, id) {
+const notifies = () => !!$.NSUserDefaults.standardUserDefaults.boolForKey(NOTIFY)
+function notify(title, text) {
+  try { app.displayNotification(text, { withTitle: title }) } catch (_) {}
+}
+
+function notifyNew(needing) {
+  const added = known ? needing.filter(row => !known.includes(row.key)) : []
+  known = needing.map(row => row.key)
+  if (!added.length || !notifies()) return
+  if (added.length === 1) notify('Claude needs you', added[0].title + (added[0].project ? ' (' + added[0].project + ')' : ''))
+  else notify(added.length + ' Claude sessions need you', added.map(row => row.title).join(', '))
+}
+
+function addItem(title, action, id, isOn) {
   const one = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(title, action || null, '')
   if (action) one.target = target
   if (id) one.representedObject = $(id)
+  if (isOn) one.state = 1
   menu.addItem(one)
 }
 
@@ -159,14 +198,17 @@ function refresh() {
     menu.addItem($.NSMenuItem.sectionHeaderWithTitle(title))
     for (const row of mine) {
       const name = row.title.length > 50 ? row.title.slice(0, 49) + '…' : row.title
-      addItem(name + '  (' + row.project + ', ' + ago(now - row.at) + ')', row.id ? 'openSession:' : null, row.id)
+      addItem(name + '  (' + row.project + ', ' + ago(now - row.at) + ')', row.opens ? 'openSession:' : null, row.opens)
     }
   }
   if (!rows.length) addItem('Nothing running, and nothing needs you')
   menu.addItem($.NSMenuItem.separatorItem)
+  addItem('Notify me when a session needs me', 'toggleNotify:', null, notifies())
   addItem('Quit Claude Sessions', 'quitApp:')
 
-  const needs = rows.filter(row => row.group === 'needs').length
+  const needing = rows.filter(row => row.group === 'needs')
+  notifyNew(needing)
+  const needs = needing.length
   const working = rows.filter(row => row.group === 'working' || row.group === 'background').length
   const image = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription(needs ? 'bell.badge.fill' : 'terminal', 'Claude Sessions')
   item.button.image = image
