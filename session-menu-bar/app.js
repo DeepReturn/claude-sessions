@@ -7,6 +7,8 @@ const CHECK_S = 5
 const NOTIFY = 'notifyWhenNeeded'
 const WIDTH = 420
 const HEIGHT = 640
+const HISTORY_MS = 60 * 60000
+const ASLEEP_MS = 2 * 60000 // Two looks further apart than this: the Mac was asleep in between.
 
 ObjC.registerSubclass({
   name: 'ClaudeSessionsTarget',
@@ -61,6 +63,11 @@ let closedAt = 0
 let rows = []
 let problem = ''
 let known // The sessions that needed you at the last look; unset before the first.
+// For the timeline, and only in memory. Key of a session: [{ group, at }], oldest first, with
+// an entry for each change of its group. The group is '' while it wasn't listed or nothing is known.
+const histories = new Map()
+let trackedAt = 0 // The last look that went into the histories.
+let lookedAt = 0 // When the overview closed before it opened this time.
 
 const notifies = () => !!$.NSUserDefaults.standardUserDefaults.boolForKey(NOTIFY)
 function notify(title, text) {
@@ -117,9 +124,33 @@ function switchNotify(isOn) {
   if (isOn) notify('Notifications are on', 'You hear from Claude Sessions when a session needs you.')
 }
 
+function track(now) {
+  const cut = now - HISTORY_MS
+  const wasAsleep = trackedAt && now - trackedAt > ASLEEP_MS
+  const groups = new Map(rows.map(row => [row.key, row.group]))
+  for (const [key, history] of histories) {
+    const last = () => history[history.length - 1].group
+    // Nothing ran while the Mac slept, so that time is not shown as work.
+    if (wasAsleep && (last() === 'working' || last() === 'background')) history.push({ group: '', at: trackedAt })
+    if (last() !== (groups.get(key) || '')) history.push({ group: groups.get(key) || '', at: now })
+    // What ended before the hour goes. The entry that was on when the hour began stays.
+    while (history.length > 1 && history[1].at <= cut) history.shift()
+    if (history.length === 1 && !last() && history[0].at <= cut) histories.delete(key)
+  }
+  // After the loop, as a session that is new has no time before this look that could be unknown.
+  for (const row of rows) {
+    if (histories.has(row.key)) continue
+    const isTurn = row.group === 'working' && row.startedAt > 0 && row.startedAt <= now
+    histories.set(row.key, [{ group: row.group, at: isTurn ? row.startedAt : row.at > 0 && row.at <= now ? row.at : now }])
+  }
+  trackedAt = now
+}
+
 function look() {
   try {
-    rows = collect(Date.now())
+    const now = Date.now()
+    rows = collect(now)
+    track(now)
     problem = ''
   } catch (_) {
     problem = 'The session files could not be read, so this list may be out of date. Claude Sessions may need an update.'
@@ -137,12 +168,15 @@ function look() {
 
 function draw() {
   // The data becomes part of a script, so nothing in it may end the script.
-  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, sessions: rows })
+  const sessions = rows.map(row => ({ ...row, history: histories.get(row.key) }))
+  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, lookedAt, sessions })
     .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
   web.evaluateJavaScriptCompletionHandler('render(' + data + ')', ignore)
 }
 
 function openOverview() {
+  // Set here and not at each draw, so that what is new since then stays marked while it is read.
+  lookedAt = closedAt
   look()
   if (isLoaded) draw()
   // Without this it would take the look of the menu bar, which can be dark in light mode.

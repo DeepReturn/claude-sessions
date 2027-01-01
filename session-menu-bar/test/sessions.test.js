@@ -310,3 +310,137 @@ test('quits from the page', () => {
   mac.send('quit')
   assert.equal(mac.isQuit, true)
 })
+
+const historyOf = (mac, title) => mac.page.sessions.find(row => row.title === title).history
+// A minute at a time, as a longer step would count as the Mac having been asleep.
+const pass = (mac, minutes) => { for (let i = 0; i < minutes; i++) mac.tick(60) }
+
+test('keeps when the group of a session changed, also while the overview is closed', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', startedAt: NOW - 3 * MIN })
+  mac.run()
+  mac.send('close')
+  mac.tick(5)
+  mac.live(1, { status: 'waiting' })
+  mac.tick(5)
+  mac.tick(5)
+  mac.live(1, { status: 'idle' })
+  mac.tick(5)
+  mac.now += 1000
+  mac.press()
+  const changes = [{ group: 'working', at: NOW - 3 * MIN }, { group: 'needs', at: NOW + 10_000 }, { group: 'finished', at: NOW + 20_000 }]
+  assert.deepEqual(historyOf(mac, 'Session 1'), changes)
+
+  // While it is not listed, its group is empty.
+  mac.running.delete(1)
+  mac.tick(5)
+  assert.deepEqual(mac.page.sessions, [])
+  mac.tick(5)
+  mac.live(1, { status: 'busy' })
+  mac.tick(5)
+  assert.deepEqual(historyOf(mac, 'Session 1'), [...changes, { group: '', at: NOW + 26_000 }, { group: 'working', at: NOW + 36_000 }])
+})
+
+test('the history of a new session starts with its turn when it works, and else with its last activity', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', startedAt: NOW - 30 * MIN, statusUpdatedAt: NOW - MIN })
+  mac.live(2, { status: 'busy', startedAt: NOW + HOUR, statusUpdatedAt: NOW - 2 * MIN })
+  mac.live(3, { status: 'busy', statusUpdatedAt: NOW - 3 * MIN })
+  mac.live(4, { status: 'waiting', startedAt: NOW - 30 * MIN, statusUpdatedAt: NOW - 4 * MIN })
+  mac.live(5, { status: 'busy', statusUpdatedAt: NOW + HOUR })
+  mac.run()
+  assert.deepEqual(historyOf(mac, 'Session 1'), [{ group: 'working', at: NOW - 30 * MIN }])
+  assert.deepEqual(historyOf(mac, 'Session 2'), [{ group: 'working', at: NOW - 2 * MIN }])
+  assert.deepEqual(historyOf(mac, 'Session 3'), [{ group: 'working', at: NOW - 3 * MIN }])
+  assert.deepEqual(historyOf(mac, 'Session 4'), [{ group: 'needs', at: NOW - 4 * MIN }])
+  assert.deepEqual(historyOf(mac, 'Session 5'), [{ group: 'working', at: NOW }])
+})
+
+test('the history goes back an hour, and keeps what was on when that hour began', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'waiting', statusUpdatedAt: NOW - 10 * MIN })
+  mac.run()
+  pass(mac, 10)
+  mac.live(1, { status: 'idle' })
+  pass(mac, 10)
+  mac.live(1, { status: 'waiting' })
+  pass(mac, 49)
+  const later = [{ group: 'finished', at: NOW + 11 * MIN }, { group: 'needs', at: NOW + 21 * MIN }]
+  assert.deepEqual(historyOf(mac, 'Session 1'), [{ group: 'needs', at: NOW - 10 * MIN }, ...later])
+  // The first one ended an hour ago. The second began before that hour, and ended in it.
+  pass(mac, 2)
+  assert.deepEqual(historyOf(mac, 'Session 1'), later)
+  pass(mac, 120)
+  assert.deepEqual(historyOf(mac, 'Session 1'), later.slice(1))
+})
+
+test('forgets a session that was not listed for an hour', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'waiting' })
+  mac.live(2, { status: 'waiting' })
+  mac.run()
+  mac.running.delete(1)
+  pass(mac, 2)
+  mac.running.delete(2)
+  pass(mac, 59)
+  for (const pid of [1, 2]) mac.live(pid, { status: 'waiting', statusUpdatedAt: mac.now - MIN })
+  mac.tick(5)
+  assert.deepEqual(historyOf(mac, 'Session 1'), [{ group: 'needs', at: mac.now - MIN - 5000 }])
+  assert.deepEqual(historyOf(mac, 'Session 2'), [{ group: 'needs', at: NOW }, { group: '', at: NOW + 3 * MIN }, { group: 'needs', at: mac.now }])
+})
+
+test('the time the Mac was asleep does not count as work', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', startedAt: NOW - MIN })
+  mac.live(2, { status: 'waiting' })
+  mac.live(4, { status: 'idle', statusUpdatedAt: NOW - 20 * MIN })
+  mac.ps = 'C 4 05:00'
+  mac.run()
+  mac.tick(120)
+  assert.equal(historyOf(mac, 'Session 1').length, 1)
+  const asleepAt = mac.now
+  mac.live(3, { status: 'busy', startedAt: asleepAt + MIN })
+  mac.tick(121)
+  assert.deepEqual(historyOf(mac, 'Session 1'), [{ group: 'working', at: NOW - MIN }, { group: '', at: asleepAt }, { group: 'working', at: mac.now }])
+  assert.deepEqual(historyOf(mac, 'Session 2'), [{ group: 'needs', at: NOW }])
+  // It began after the last look, so nothing of it lies before the sleep.
+  assert.deepEqual(historyOf(mac, 'Session 3'), [{ group: 'working', at: asleepAt + MIN }])
+  assert.deepEqual(historyOf(mac, 'Session 4'), [{ group: 'background', at: NOW - 5 * MIN }, { group: '', at: asleepAt }, { group: 'background', at: mac.now }])
+})
+
+test('says when the overview was last closed, and does not change that while it is open', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  assert.equal(mac.page.lookedAt, 0)
+  mac.tick(5)
+  assert.equal(mac.page.lookedAt, 0)
+  mac.send('close')
+  const closed = mac.now
+  mac.tick(60)
+  mac.press()
+  assert.equal(mac.page.lookedAt, closed)
+  mac.tick(5)
+  mac.tick(5)
+  assert.equal(mac.page.lookedAt, closed)
+  mac.press()
+  mac.tick(60)
+  mac.press()
+  assert.equal(mac.page.lookedAt, closed + 70_000)
+})
+
+test('a finished session is not counted in the icon, and ending is not told', () => {
+  const mac = fakeMac(NOW)
+  mac.prefs.notifyWhenNeeded = true
+  mac.live(1, { status: 'idle', statusUpdatedAt: NOW - 5 * MIN })
+  mac.live(2, { status: 'idle', statusUpdatedAt: NOW - 30 * MIN })
+  mac.live(3, { status: 'busy' })
+  mac.run()
+  assert.equal(mac.button.title, ' 1')
+  assert.equal(mac.button.toolTip, '0 need you, 1 running')
+  mac.live(3, { status: 'idle' })
+  mac.tick(5)
+  assert.equal(mac.page.sessions.filter(row => row.group === 'finished').length >= 2, true)
+  assert.equal(mac.button.title, '')
+  assert.equal(mac.button.image.name, 'terminal')
+  assert.deepEqual(mac.notifications, [])
+})
