@@ -22,7 +22,7 @@ function demo(now) {
       session({ key: 'local_2', opens: 'local_2', group: 'needs', title: 'Choose a chart library', project: 'sales-dashboard', at: ago(14), startedAt: ago(40), contextTokens: 41_000,
         question: 'Pick one: Recharts, visx or Chart.js', asked: 'Which chart library fits the dashboard?', history: history(['working', 40], ['needs', 14]) }),
       session({ key: 'local_3', opens: 'local_3', group: 'working', title: 'Add CSV export', project: 'invoice-tool', branch: 'csv-export', at: now, startedAt: ago(4), doing: 'Waiting for its agents', contextTokens: 154_000,
-        asked: 'Add a CSV export to the invoice list', said: 'The button is in. Tests and a review are running.',
+        asked: 'Add a CSV export to the invoice list',
         history: history(['working', 34], ['needs', 9], ['working', 4]),
         agents: [
           agent('a1', 'Build the export button', 'builder', 'Editing ExportButton.tsx', 4),

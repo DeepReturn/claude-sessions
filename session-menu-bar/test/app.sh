@@ -75,10 +75,10 @@ Working
 Add CSV export
 Editing Grüße 🙂.csv
 Write tests for odd characters
-Prüfe die Umlaute 🙂
+builder · Prüfe die Umlaute 🙂
 Still running in the background
 Preview server
-Finished in the last 10 min
+Finished in the last hour
 Update the docs
 Notify me when a session needs me
 LINES
@@ -132,7 +132,7 @@ function run() {
       got.push('notify ' + isOn + ' ' + wait(() => notifies() === isOn))
     }
     inPage("webkit.messageHandlers.app.postMessage({ name: 'open', value: '/System/Applications/Calculator.app' })")
-    inPage("[...document.querySelectorAll('button')].find(one => one.innerText.startsWith('In a terminal')).click()")
+    inPage("[...document.querySelectorAll('button')].find(one => one.ariaLabel === 'Open: In a terminal').click()")
     wait(() => opened.length)
     got.push('opens ' + opened.join(' '), 'closes ' + wait(() => !popover.isShown), 'in front ' + wait(() => front() === 'com.apple.finder'))
   } finally {

@@ -14,7 +14,7 @@ const SAVED = HOME + '/Library/Application Support/Claude/claude-code-sessions/a
 const nil = { isNil: () => true }
 const some = value => ({ isNil: () => false, ...value })
 const box = value => ({ isNil: () => false, value })
-const GROUPS = { needs: 'Needs you', working: 'Working', background: 'Still running in the background', finished: 'Finished in the last 10 min' }
+const GROUPS = { needs: 'Needs you', working: 'Working', background: 'Still running in the background', finished: 'Finished in the last hour' }
 function ago(ms) {
   const min = Math.floor(ms / 60000)
   return min < 1 ? 'now' : min < 60 ? min + ' min' : min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'

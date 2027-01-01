@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-HbnCuUkf3kbaJeHoVYqHXJWnWalqIXrp5M2bZJecLbA='; script-src 'sha256-fEwNPNdFveTbfibIL6T9rAQHPk1GgA9XpN+vbEl97wQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-HbnCuUkf3kbaJeHoVYqHXJWnWalqIXrp5M2bZJecLbA='; script-src 'sha256-BMMwoPVqeuK068VwuGe8OaknJ8erYox43E+/4q/fsNA='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
@@ -153,7 +153,7 @@
       <li><i class="light needs"></i><div><b>What needs you</b>Questions that Claude is waiting for you to answer.</div></li>
       <li><i class="light working"></i><div><b>What is being worked on</b>Each session with its agents, and what they are doing.</div></li>
       <li><i class="light background"></i><div><b>What is still running in the background</b>Such as a preview server that a session started.</div></li>
-      <li><i class="light finished"></i><div><b>What has just finished</b>For 10 minutes, so you don’t miss it.</div></li>
+      <li><i class="light finished"></i><div><b>What has just finished</b>For an hour, so you don’t miss it.</div></li>
     </ul>
   </div>
 </main>
@@ -162,7 +162,7 @@
   <button id="quit">Quit</button>
 </footer>
 <script>
-const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['background', 'Still running in the background'], ['finished', 'Finished in the last 10 min']]
+const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['background', 'Still running in the background'], ['finished', 'Finished in the last hour']]
 const STATE = { needs: 'Needs you', working: 'Working', background: 'Running in the background', finished: 'Finished' }
 const SHOWN = 8, MANY = 10, FEW = 3, MIN = 60000, QUIET = 5 * MIN, HOUR = 60 * MIN
 const byId = id => document.getElementById(id)
