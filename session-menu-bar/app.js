@@ -63,6 +63,7 @@ let closedAt = 0
 let rows = []
 let problem = ''
 let known // The sessions that needed you at the last look; unset before the first.
+let missed = [] // Those of them that were not listed at the last look.
 // For the timeline, and only in memory. Key of a session: [{ group, at }], oldest first, with
 // an entry for each change of its group. The group is '' while it wasn't listed or nothing is known.
 const histories = new Map()
@@ -76,7 +77,9 @@ function notify(title, text) {
 
 function notifyNew(needing) {
   const added = known ? needing.filter(row => !known.includes(row.key)) : []
-  known = needing.map(row => row.key)
+  // A file that is being written can't be read. One look without a session doesn't make it new again.
+  missed = (known || []).filter(key => !missed.includes(key) && !rows.some(row => row.key === key))
+  known = [...needing.map(row => row.key), ...missed]
   if (!added.length || !notifies()) return
   if (added.length === 1) notify('Claude needs you', added[0].title + (added[0].project ? ' (' + added[0].project + ')' : ''))
   else notify(added.length + ' Claude sessions need you', added.map(row => row.title).join(', '))
