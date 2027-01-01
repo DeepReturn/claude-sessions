@@ -13,12 +13,12 @@ const MIN = 60_000
 
 let launched
 async function launch() {
-  let chromium
-  try { ({ chromium } = require('playwright')) } catch (error) {
+  let browsers
+  try { browsers = require('playwright') } catch (error) {
     if (error.code !== 'MODULE_NOT_FOUND') throw error
     return { missing: 'Playwright is not installed, so the overview page was not tested' }
   }
-  try { return { browser: await chromium.launch() } } catch (error) {
+  try { return { browser: await browsers[process.env.BROWSER || 'chromium'].launch() } } catch (error) {
     if (!/Executable doesn't exist/.test(error.message)) throw error
     return { missing: 'Playwright has no browser installed, so the overview page was not tested' }
   }

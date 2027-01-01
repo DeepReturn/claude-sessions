@@ -2,13 +2,11 @@
 
 [![Checks](https://github.com/DeepReturn/claude-sessions/actions/workflows/checks.yml/badge.svg)](https://github.com/DeepReturn/claude-sessions/actions/workflows/checks.yml)
 
-See which Claude Code sessions need you, which are working, and which finished in the last 10 minutes.
+See what Claude is doing at a glance: how many agents are working, on what, and which sessions need you.
 
-| Menu bar app | Panel in the Claude desktop app |
-| --- | --- |
-| ![Menu listing sessions under Needs you, Working and Finished](docs/menu.png) | ![Panel listing the same sessions, each with an Open button](docs/panel.png) |
+![The overview in light and dark: 5 agents working in 2 sessions, 2 need you, then each session with its agents](docs/overview.png)
 
-The sessions are made up. The menu was drawn by the app itself. The panel picture is an illustration, so its colors and spacing differ a little from the real one.
+The sessions in the picture are made up.
 
 There are two parts. They don't depend on each other, so install one or both.
 
@@ -36,9 +34,11 @@ It downloads the source, builds `Claude Sessions.app` on your Mac, puts it in `~
 
 You can read [install.sh](install.sh) first. To build from a copy you already have, run `bash session-menu-bar/build.sh`.
 
-The number next to the icon is how many sessions need you or, if none do, how many are running. Click a session to open it in Claude. A session you started in a terminal or an editor has no link, so a click brings that app to the front instead. Inside tmux or over SSH the app can't be found, and the session is gray.
+Click the icon to open the overview. At the top is the number of agents working right now: every session in the middle of a turn, plus every agent it has started. Below it, each session shows what it is doing, and its agents are listed inside it.
 
-**Notify me when a session needs me**, in the same menu, is off at first. Switch it on and macOS asks whether Claude Sessions may send notifications. You then get one each time a session starts waiting for you.
+The number next to the icon is how many sessions need you or, if none do, how many are running. Click a session to open it in Claude. A session you started in a terminal or an editor has no link, so a click brings that app to the front instead. Inside tmux or over SSH the app can't be found, and a click does nothing.
+
+**Notify me when a session needs me**, at the bottom, is off at first. Switch it on and macOS asks whether Claude Sessions may send notifications. You then get one each time a session starts waiting for you.
 
 **Still running in the background** lists sessions whose turn has ended while a command or an agent they started is still going. A forgotten preview server shows up here too, until it is stopped.
 
@@ -46,7 +46,7 @@ A session you have opened but not answered stays under **Needs you** for 24 hour
 
 To start it at login, add it in System Settings > General > Login Items.
 
-**Uninstall:** choose Quit Claude Sessions in its menu, then delete `~/Applications/Claude Sessions.app`. Remove it from Login Items if you added it.
+**Uninstall:** click Quit in the overview, then delete `~/Applications/Claude Sessions.app`. Remove it from Login Items if you added it.
 
 ## Panel
 
@@ -58,7 +58,7 @@ claude plugin install session-board --marketplace DeepReturn/claude-sessions
 
 Or in the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace**, enter `DeepReturn/claude-sessions`, and add `session-board`.
 
-The panel opens in new desktop sessions. Enter `/sessions` to open it again.
+The panel opens in new desktop sessions. Enter `/sessions` to open it again. In a terminal, `/sessions` answers with the same overview as text.
 
 **Uninstall:**
 
@@ -69,14 +69,15 @@ claude plugin marketplace remove claude-sessions
 
 ## What it reads
 
-The menu bar app sends nothing and doesn't change your Claude files. The only thing it stores is whether notifications are on. It reads two folders:
+Both parts send nothing and don't change your Claude files. The only thing the menu bar app stores is whether notifications are on. They read:
 
-- `~/.claude/sessions`
-- `~/Library/Application Support/Claude/claude-code-sessions`
+- `~/.claude/sessions` and `~/Library/Application Support/Claude/claude-code-sessions`: your sessions, their titles and whether they wait for you
+- `~/.claude/projects`: the end of the transcripts of sessions that are open, to show what each session and agent is doing or asking
+- the list of running processes (`ps`), to find background work and the app a session runs in
 
-To find background work and the app a session runs in, it also looks at the list of running processes (`ps`) and at when agent files in `~/.claude/projects` last changed. It doesn't open those files.
+The panel also asks the desktop app for its session list. Clicks use the macOS `open` command.
 
-The panel asks the desktop app for its session list. It opens a session with the macOS `open` command.
+In a terminal, the answer to `/sessions` becomes part of that conversation, so Claude can read it.
 
 ## Limits
 
@@ -88,7 +89,8 @@ The panel asks the desktop app for its session list. It opens a session with the
 ## Development
 
 ```bash
-# Menu bar app: the logic, with Node 22 or later on any system
+# The logic and the overview page, with Node 22 or later on any system.
+# The page is tested only if Playwright is installed.
 node --test session-menu-bar/test/*.test.js
 # Menu bar app: build and start the real one with made-up sessions, on a Mac
 bash session-menu-bar/test/app.sh
