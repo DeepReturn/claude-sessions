@@ -1,0 +1,69 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Both parts rely on Claude Code internals, so look weekly whether an update broke the panel.
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Logic, page and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # WebKit, because the app shows its page with it.
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps webkit
+      - run: node --test session-menu-bar/test/*.test.js
+        env:
+          BROWSER: webkit
+      - run: shellcheck install.sh session-menu-bar/build.sh session-menu-bar/test/app.sh
+
+  panel:
+    name: Panel (Claude Code ${{ matrix.claude }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the README names, and the newest.
+        claude: ['2.1.299', latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --global @anthropic-ai/claude-code@${{ matrix.claude }}
+      - run: claude plugin validate session-board
+      - run: claude plugin test session-board
+
+  app:
+    name: Menu bar app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash session-menu-bar/test/app.sh overview.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: overview-${{ matrix.os }}
+          path: overview.png
