@@ -169,6 +169,27 @@ test('does not notify about sessions that already needed you when the app opened
   assert.deepEqual(mac.notifications, [])
 })
 
+test('does not notify again when the file of a session could not be read for a moment', () => {
+  const mac = fakeMac(NOW)
+  mac.prefs.notifyWhenNeeded = true
+  mac.live(1, { status: 'waiting' })
+  mac.run()
+  const file = Object.keys(mac.files).find(one => one.endsWith('/1.json')), whole = mac.files[file]
+  const unread = () => { mac.files[file] = { ...whole, text: '' } }
+  unread()
+  mac.tick(5)
+  mac.files[file] = whole
+  mac.tick(5)
+  assert.deepEqual(mac.notifications, [])
+  // Away for longer, it needs you anew.
+  unread()
+  mac.tick(5)
+  mac.tick(5)
+  mac.files[file] = whole
+  mac.tick(5)
+  assert.deepEqual(mac.notifications, ['Claude needs you: Session 1 (shop)'])
+})
+
 test('does not notify about a question that was just answered', () => {
   const mac = fakeMac(NOW)
   mac.prefs.notifyWhenNeeded = true

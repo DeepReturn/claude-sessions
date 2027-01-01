@@ -260,6 +260,13 @@ test('an ended turn with an agent in a long command is background work, and one 
   assert.deepEqual([ended.group, ended.agents.length], ['finished', 1])
 })
 
+test('a notice that comes while an agent is at work does not hide that it was stopped', () => {
+  const notice = prompt('<task-notification>\n<task-id>b2</task-id>\n<status>completed</status>', { origin: { kind: 'task-notification' } })
+  const call = use('Agent', {}, { call: 'call_agent' }), stopped = result('call_agent', { block: { is_error: true } })
+  for (const main of [[call, stopped], [call, notice, stopped]]) assert.equal(agentsOf([use('Read')], { main }).some(agent => agent.isWorking), false)
+  assert.equal(agentsOf([use('Read')], { main: [call, notice] })[0].isWorking, true)
+})
+
 test('lists working agents first, without the ones Claude Code runs for itself', () => {
   const session = one({}, [use('Agent')], mac => {
     mac.transcript('cli-1', [text('Done')], { agent: 'a1' })

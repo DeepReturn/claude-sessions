@@ -154,12 +154,14 @@ function note(one, d, isAgent) {
     if (name === 'SubagentHandback' && !isError) one.isEnded = true
   }
   if (results.length || d.isMeta || d.isCompactSummary) return
-  one.calls.clear()
-  one.tool = null
+  // A notice from Claude Code or from another session is not what the person asked. It can come while tools are at work.
+  const isNotice = (d.origin && d.origin.kind !== 'human') || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin)
+  if (!isNotice || !one.calls.size) {
+    one.calls.clear()
+    one.tool = null
+  }
   if (first.startsWith('[Request interrupted')) one.isEnded = true
   else one.promptAt = at
-  // A notice from Claude Code, from another session or about a slash command is not what the person asked.
-  const isNotice = (d.origin && d.origin.kind !== 'human') || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin)
   // A slash command and a stop start no new work, so what came before still counts.
   if (/^\s*(<command-|\[Request interrupted)/.test(first) || !line(first)) return
   one.fails = 0
