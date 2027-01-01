@@ -664,3 +664,10 @@ view('larger text sizes break nothing', async page => {
     return boxes.flatMap((a, i) => boxes.slice(i + 1).filter(b => a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)).map(() => line.textContent)
   })), [])
 })
+
+view('in the strip, waiting for you is told from working without its color', async page => {
+  await show(page, [session('a', { history: [{ group: 'working', at: NOW - 40 * MIN }, { group: 'needs', at: NOW - 20 * MIN }] })])
+  const drawn = name => page.locator('.strip .' + name).first().evaluate(one => getComputedStyle(one).backgroundImage)
+  assert.equal(await drawn('working'), 'none')
+  assert.match(await drawn('needs'), /^repeating-linear-gradient\(.*rgba\(0, 0, 0, 0\)/, 'dashes, with gaps between them')
+})
