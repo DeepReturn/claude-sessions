@@ -2,7 +2,7 @@ name: Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/overview-window] # TEMPORARY
   pull_request:
   workflow_dispatch:
   # Both parts rely on Claude Code internals, so look weekly whether an update broke the panel.
@@ -19,6 +19,7 @@ concurrency:
 jobs:
   scripts:
     name: Menu logic and scripts
+    if: github.ref != 'refs/heads/claude/overview-window' # TEMPORARY
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,6 +32,7 @@ jobs:
 
   panel:
     name: Panel (Claude Code ${{ matrix.claude }})
+    if: github.ref != 'refs/heads/claude/overview-window' # TEMPORARY
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -57,4 +59,16 @@ jobs:
         os: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v7
-      - run: bash session-menu-bar/test/app.sh
+      - run: bash session-menu-bar/test/app.sh overview.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: overview-${{ matrix.os }}
+          path: overview.png
+      - run: bash session-menu-bar/test/probe.sh "$RUNNER_TEMP/probe" # TEMPORARY
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/probe
