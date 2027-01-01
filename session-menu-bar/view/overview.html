@@ -2,151 +2,319 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-AJKEPhcmU/W6ND3lMkRkpS7KgzUgrsv2IyLw5VF/wOY='; script-src 'sha256-zlio2G0jjq7Br+wfwYwVIckpcyivhDlB+SbeqqD6t50='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
   :root {
     color-scheme: light dark;
-    --ground: #f7f6f3; --card: #fff; --edge: #00000014; --ink: #24211d; --soft: #6b655d;
-    --live: #c2552f; --need: #8a5a00; --need-ground: #fff3d6; --need-edge: #e9c97a; --done: #3c7a4b; --quiet: #b9b2a7;
+    --ground: #f7f6f3; --card: #fff; --edge: #00000014; --ink: #24211d; --soft: #665f57;
+    --live: #b64a25; --need: #855600; --need-ground: #fff3d6; --need-edge: #e9c97a; --done: #3c7a4b;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --ground: #211f1d; --card: #2d2a27; --edge: #ffffff14; --ink: #f1ede6; --soft: #aaa298;
-      --live: #ee8a62; --need: #f2c35c; --need-ground: #3a301b; --need-edge: #6b5526; --done: #7cc08d; --quiet: #6d665d;
+      --ground: #211f1d; --card: #2d2a27; --edge: #ffffff14; --ink: #f1ede6; --soft: #b0a89e;
+      --live: #ee8a62; --need: #f2c35c; --need-ground: #3a301b; --need-edge: #6b5526; --done: #7cc08d;
     }
   }
   * { box-sizing: border-box; margin: 0 }
+  [hidden] { display: none !important }
   html, body { height: 100% }
-  body { font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--ground); display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; cursor: default }
+  body { font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--ground); display: flex; flex-direction: column; overflow-wrap: anywhere; -webkit-user-select: none; user-select: none; cursor: default }
   button { font: inherit; color: inherit; background: none; border: 0; text-align: left; padding: 0 }
   :focus-visible { outline: 2px solid var(--live); outline-offset: 2px }
   .num { font-variant-numeric: tabular-nums }
   .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
 
   header { padding: 18px 18px 14px }
   h1 { font-size: 22px; line-height: 1.2; font-weight: 650; letter-spacing: -.01em }
-  header p { color: var(--soft); margin-top: 2px }
-  /* One light for each agent, kept together by session. */
-  .lights { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px }
-  .lights:empty { display: none }
-  .lights span { display: flex; gap: 4px }
-  .light { width: 9px; height: 9px; border-radius: 50%; background: var(--quiet); flex: none }
+  #summary { color: var(--soft); margin-top: 2px }
+  #summary b { color: var(--need); font-weight: 600 }
+  /* One light for each session and each agent at work, kept together by session.
+     Each state has its own shape too, for those who can't tell the colors apart. */
+  #lights { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px }
+  #lights span { display: flex; flex-wrap: wrap; gap: 4px }
+  .light { width: 9px; height: 9px; border-radius: 50%; flex: none }
   .light.working { background: var(--live) }
-  .light.needs { background: var(--need) }
-  .light.finished { background: var(--done) }
-  .light.background { background: none; border: 2px solid var(--live) }
+  .light.needs { background: var(--need); border-radius: 2px; transform: rotate(45deg) scale(.9) }
+  .light.background { border: 2px solid var(--live) }
+  .light.finished { border: solid var(--done); border-width: 0 2px 2px 0; border-radius: 0; transform: translateY(-1px) rotate(45deg) scale(.6, 1) }
   @media (prefers-reduced-motion: no-preference) {
     .light.working { animation: breathe 2.4s ease-in-out infinite }
     @keyframes breathe { 50% { opacity: .45 } }
   }
 
-  main { flex: 1; overflow-y: auto; padding: 0 12px 12px }
-  section + section { margin-top: 16px }
-  h2 { font-size: 12px; font-weight: 600; color: var(--soft); padding: 0 6px 6px }
+  /* render() keeps the place while scrolled, as WebKit doesn't do it by itself. */
+  main { flex: 1; overflow-y: auto; overflow-anchor: none; scroll-padding: 30px 0 8px; padding: 0 12px }
+  section { padding-bottom: 12px }
+  h2 { font-size: 12px; font-weight: 600; color: var(--soft); padding: 4px 6px 6px; position: sticky; top: 0; z-index: 1; background: var(--ground) }
+  h3 { font: inherit; flex: 1; min-width: 0 }
   .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; overflow: hidden }
   .card + .card { margin-top: 8px }
   .needs .card { background: var(--need-ground); border-color: var(--need-edge) }
-  .row { display: block; width: 100%; padding: 10px 12px }
-  button.row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent) }
-  .line { display: flex; align-items: baseline; gap: 8px }
-  .line > :first-child { flex: 1 }
+  .row { position: relative; padding: 10px 12px }
+  /* The title is the button, and all of the row can be clicked. */
+  .row button { display: block; width: 100% }
+  .row button::after { content: ''; position: absolute; inset: 0; border-radius: 11px }
+  .row button:hover::after { background: color-mix(in srgb, var(--ink) 5%, transparent) }
+  .row button:focus-visible { outline: none }
+  .row button:focus-visible::after { outline: 2px solid var(--live); outline-offset: -3px }
+  .line { display: flex; align-items: baseline; gap: 10px }
   .title { font-weight: 600; font-size: 14px }
   .time, .meta { color: var(--soft); font-size: 12px }
   .time { flex: none }
-  .question { margin: 4px 0 }
+  .question { -webkit-line-clamp: 4; margin: 3px 0 }
   .doing { color: var(--live); margin: 2px 0 }
-  .open { color: var(--need); font-weight: 600; flex: none }
-  .agents { list-style: none; padding: 0 12px 8px 12px }
-  .agents li { display: grid; grid-template-columns: 9px 1fr auto; column-gap: 9px; padding: 6px 0; border-top: 1px solid var(--edge) }
-  .agents .light { margin-top: 5px }
+  .answer { color: var(--need); font-weight: 600; flex: none }
+  /* Short facts stay whole, and long ones share the room that is left. */
+  .meta { flex: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content) }
+  .meta > :not(:first-child)::before { content: ' · '; white-space: pre }
+  .agents { padding: 0 12px 8px }
+  ul { list-style: none; padding: 0 }
+  .agents li { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; column-gap: 9px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--edge) }
+  .agents .light { align-self: start; margin-top: calc((1lh - 9px) / 2) }
   .agents .meta { grid-column: 2 }
   .agents .is-done { color: var(--soft) }
-  .plain .card + .card { margin: 0; border-top: 0; border-radius: 0 }
-  .empty { text-align: center; color: var(--soft); padding: 56px 24px }
-  .problem { margin: 0 6px 12px; color: var(--need) }
+  .more { display: block; width: 100%; padding: 6px 0 2px 18px; border-top: 1px solid var(--edge); color: var(--soft); font-size: 12px; font-weight: 600 }
+  .more:hover { color: var(--ink) }
+  /* What needs nothing from you: one quiet list instead of cards. */
+  .quiet .cards { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden }
+  .quiet .card { background: none; border: 0; border-radius: 0 }
+  .quiet .card + .card { margin: 0; border-top: 1px solid var(--edge) }
+  .quiet .row { padding: 6px 12px }
+  .quiet .title { font-size: 13px; font-weight: 400; -webkit-line-clamp: 1; word-break: break-all }
+  #empty { padding: 14px 6px; color: var(--soft) }
+  #empty h2 { position: static; font-size: 14px; color: var(--ink); padding: 0 0 4px }
+  #empty li { display: grid; grid-template-columns: 9px 1fr; column-gap: 12px; margin-top: 12px }
+  #empty .light { margin-top: calc((1lh - 9px) / 2); animation: none }
+  #empty b { display: block; color: var(--ink); font-weight: 600 }
+  #problem { padding: 0 6px 12px; color: var(--need) }
 
-  footer { border-top: 1px solid var(--edge); padding: 10px 18px; display: flex; align-items: center; justify-content: space-between }
+  footer { border-top: 1px solid var(--edge); padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px }
   label { display: flex; align-items: center; gap: 8px }
-  input { accent-color: var(--live) }
-  footer button { color: var(--soft); padding: 2px 4px }
+  input { accent-color: var(--live); flex: none }
+  footer button { color: var(--soft); padding: 2px 4px; flex: none }
   footer button:hover { color: var(--ink) }
 </style>
 </head>
 <body>
-<header><h1 id="headline"></h1><p id="summary"></p><div class="lights" id="lights" aria-hidden="true"></div></header>
-<main id="list"></main>
+<header>
+  <div aria-live="polite" aria-atomic="true"><h1 id="headline">Looking for your sessions…</h1><p id="summary"></p></div>
+  <div id="lights" role="img" hidden></div>
+</header>
+<main id="list">
+  <p id="problem" role="status" hidden></p>
+  <div id="empty" hidden>
+    <h2>Your Claude Code sessions will show up here</h2>
+    <p>Start one in the Claude app, a terminal or an editor. You then see:</p>
+    <ul role="list">
+      <li><i class="light needs"></i><div><b>What needs you</b>Questions that Claude is waiting for you to answer.</div></li>
+      <li><i class="light working"></i><div><b>What is being worked on</b>Each session with its agents, and what they are doing.</div></li>
+      <li><i class="light background"></i><div><b>What is still running in the background</b>Such as a preview server that a session started.</div></li>
+      <li><i class="light finished"></i><div><b>What has just finished</b>For 10 minutes, so you don’t miss it.</div></li>
+    </ul>
+  </div>
+</main>
 <footer>
   <label><input type="checkbox" id="notify"> Notify me when a session needs me</label>
   <button id="quit">Quit</button>
 </footer>
 <script>
 const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['background', 'Still running in the background'], ['finished', 'Finished in the last 10 min']]
+const SHOWN_AGENTS = 7
+const byId = id => document.getElementById(id)
 const send = (name, value) => window.webkit?.messageHandlers?.app?.postMessage({ name, value })
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const need = n => (n === 1 ? ' needs you' : ' need you')
 
-// Text goes in through textContent alone: titles and questions are not ours.
 function el(tag, className, ...inside) {
   const one = document.createElement(tag)
   if (className) one.className = className
-  one.append(...inside.filter(Boolean))
+  one.append(...inside)
   return one
 }
-function span(ms) {
-  const min = Math.floor(ms / 60000)
-  if (min < 1) return 'now'
-  if (min < 60) return min + ' min'
-  return min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'
+// Text goes in through textContent alone: titles and questions are not ours.
+// Nothing is touched that stays the same, so a screen reader stays silent too.
+function put(node, text) {
+  if (node.textContent !== text) node.textContent = text
+  node.hidden = !text
 }
-const tokens = n => (n ? Math.round(n / 1000) + 'k tokens' : '')
-
-function agentRow(agent, now) {
-  return el('li', agent.isWorking ? '' : 'is-done',
-    el('span', 'light ' + (agent.isWorking ? 'working' : 'finished')),
-    el('span', 'cut', agent.title),
-    el('span', 'time num', agent.isWorking ? span(now - agent.startedAt) : 'done'),
-    el('span', 'meta cut', [agent.type, agent.doing].filter(Boolean).join(' · ')))
+function putFacts(node, facts) {
+  const some = facts.filter(Boolean), text = some.join('\n')
+  if (node.facts !== text) node.replaceChildren(...some.map(fact => el('span', 'cut', fact)))
+  node.facts = text
+  node.hidden = !text
 }
 
-function card(one, now) {
-  const isNeeds = one.group === 'needs'
-  const meta = [one.project, one.branch, one.where !== 'Claude app' && one.where, one.model, tokens(one.contextTokens)].filter(Boolean).join(' · ')
-  const row = el(one.opens ? 'button' : 'div', 'row',
-    el('div', 'line', el('span', 'title cut', one.title), el('span', 'time num', span(now - (one.group === 'working' ? one.startedAt : one.at)))),
-    one.question && el('div', 'question', one.question),
-    one.group === 'working' && one.doing && el('div', 'doing cut', one.doing),
-    el('div', 'line', el('span', 'meta cut', meta), isNeeds && one.opens ? el('span', 'open', 'Answer') : ''))
-  if (one.opens) row.onclick = () => send('open', one.opens)
-  const list = one.agents.length ? el('ul', 'agents', ...one.agents.map(agent => agentRow(agent, now))) : ''
-  return el('div', 'card', row, list)
+// The page is rendered every few seconds. Whatever is still there keeps its element, and with
+// it focus, hover and animation. Returns the elements of the items, in their order.
+function keep(nodes, items, make, update) {
+  const isStale = new Set(nodes.keys())
+  const list = items.map(item => {
+    let key = item.key
+    while (nodes.has(key) && !isStale.has(key)) key += '+'
+    isStale.delete(key)
+    if (!nodes.has(key)) nodes.set(key, make(item))
+    update(nodes.get(key), item)
+    return nodes.get(key)
+  })
+  for (const key of isStale) nodes.delete(key)
+  return list
+}
+function place(parent, list) {
+  for (const node of [...parent.children]) if (!list.includes(node)) node.remove()
+  let next = parent.firstElementChild
+  for (const node of list) {
+    if (node === next) next = next.nextElementSibling
+    else parent.insertBefore(node, next)
+  }
+}
+
+function duration(from, now, isAgo) {
+  if (!from) return ''
+  const min = Math.max(0, Math.floor((now - from) / 60000)), h = Math.floor(min / 60)
+  if (min < 1) return isAgo ? 'just now' : 'just started'
+  const text = h >= 24 ? plural(Math.floor(h / 24), 'day') : !h ? min + ' min' : h + ' h' + (min % 60 && !isAgo ? ' ' + min % 60 + ' min' : '')
+  return isAgo ? text + ' ago' : text
+}
+
+// Any field may be missing or empty.
+const text = value => (value == null ? '' : String(value).trim())
+const sinceOf = one => (one.group === 'working' && one.startedAt) || one.at || 0
+function clean(one) {
+  const agents = (one.agents || []).filter(Boolean).map(agent => ({
+    ...agent, key: text(agent.id) || text(agent.title), title: text(agent.title) || 'Untitled agent', type: text(agent.type), doing: text(agent.doing), isWorking: !!agent.isWorking,
+  }))
+  // Those at work in the order they started, then those that finished last.
+  agents.sort((a, b) => b.isWorking - a.isWorking || (a.isWorking ? (a.startedAt || 0) - (b.startedAt || 0) : (b.at || 0) - (a.at || 0)))
+  const strings = Object.fromEntries(['opens', 'project', 'branch', 'where', 'question', 'doing', 'model'].map(name => [name, text(one[name])]))
+  return {
+    ...one, ...strings, key: text(one.key) || text(one.title), title: text(one.title) || 'Untitled session', commands: one.commands || [],
+    atWork: agents.filter(agent => agent.isWorking), agents,
+  }
+}
+
+const cards = new Map(), lights = new Map(), opened = new Set()
+let last = null, ids = 0
+
+function makeAgent() {
+  const parts = { light: el('i'), title: el('span', 'cut'), time: el('span', 'time num'), meta: el('span', 'meta') }
+  parts.light.role = 'img'
+  return Object.assign(el('li', '', ...Object.values(parts)), { parts })
+}
+function updateAgent(node, agent, now) {
+  const { light, title, time, meta } = node.parts
+  node.className = agent.isWorking ? '' : 'is-done'
+  light.className = 'light ' + (agent.isWorking ? 'working' : 'finished')
+  light.ariaLabel = agent.isWorking ? 'Working' : 'Finished'
+  put(title, agent.title)
+  put(time, agent.isWorking ? duration(agent.startedAt, now) : 'done')
+  putFacts(meta, [agent.type, agent.isWorking && agent.doing])
+}
+
+function makeCard(one) {
+  const parts = {
+    title: el('span', 'title clamp'), time: el('span', 'time num'), question: el('p', 'question clamp'), doing: el('p', 'doing cut'),
+    meta: el('div', 'meta'), answer: el('span', 'answer', 'Answer'), list: el('ul'), more: el('button', 'more'), agents: new Map(),
+  }
+  const button = parts.button = el(one.opens ? 'button' : 'span', '', parts.title)
+  const about = el('div', '', parts.question, parts.doing, el('div', 'line', parts.meta, parts.answer))
+  button.setAttribute('aria-describedby', about.id = 'about' + ++ids)
+  parts.answer.ariaHidden = true
+  parts.list.role = 'list'
+  parts.list.ariaLabel = 'Agents'
+  parts.box = el('div', 'agents', parts.list, parts.more)
+  const card = Object.assign(el('div', 'card', el('div', 'row', el('div', 'line', el('h3', '', button), parts.time), about), parts.box), { parts })
+  if (one.opens) button.onclick = () => send('open', card.one.opens)
+  parts.more.onclick = () => {
+    const { key } = card.one
+    if (!opened.delete(key)) opened.add(key)
+    render(last)
+    parts.more.scrollIntoView({ block: 'nearest' })
+  }
+  return card
+}
+function updateCard(card, one, now) {
+  const { button, title, time, question, doing, meta, answer, box, list, more, agents } = card.parts
+  const isNeeds = one.group === 'needs', isWorking = one.group === 'working'
+  card.one = one
+  put(title, one.title)
+  button.ariaLabel = isNeeds && one.opens ? 'Answer: ' + one.title : null
+  put(time, duration(sinceOf(one), now, isNeeds || one.group === 'finished'))
+  put(question, isNeeds ? one.question : '')
+  put(doing, isWorking ? one.doing : '')
+  putFacts(meta, [
+    one.group === 'background' && one.commands.length && plural(one.commands.length, 'command'),
+    one.project, one.branch, one.where !== 'Claude app' && one.where, (isNeeds || isWorking) && one.model])
+  answer.hidden = !isNeeds || !one.opens
+  // Finished agents say how far a working session is. Elsewhere they no longer matter.
+  const all = isWorking ? one.agents : one.atWork
+  const isLong = all.length > SHOWN_AGENTS + 1, isOpen = opened.has(one.key)
+  place(list, keep(agents, isLong && !isOpen ? all.slice(0, SHOWN_AGENTS) : all, makeAgent, (node, agent) => updateAgent(node, agent, now)))
+  box.hidden = !all.length
+  put(more, !isLong ? '' : isOpen ? 'Show fewer' : 'Show ' + (all.length - SHOWN_AGENTS) + ' more')
+  more.ariaExpanded = isOpen
+}
+
+const sections = GROUPS.map(([group, title]) => {
+  const section = el('section', group + (group === 'background' || group === 'finished' ? ' quiet' : ''), el('h2', '', title), el('div', 'cards'))
+  section.hidden = true
+  byId('list').append(section)
+  return section
+})
+
+function renderHeader(sessions) {
+  const agents = sessions.reduce((sum, one) => sum + (one.group === 'working') + one.atWork.length, 0)
+  const busy = sessions.filter(one => one.group === 'working' || one.atWork.length).length
+  const count = group => sessions.filter(one => one.group === group).length
+  const needs = count('needs'), background = count('background')
+  put(byId('headline'), agents ? plural(agents, 'agent') + ' working' : needs ? plural(needs, 'session') + need(needs) : 'All quiet')
+  const summary = agents ? 'in ' + plural(busy, 'session') + (needs ? ' · ' : '')
+    : needs ? 'No agents are working.'
+    : background ? plural(background, 'session') + ' left something running in the background.'
+    : 'Nothing is running, and nothing needs you.'
+  const also = agents && needs ? needs + need(needs) : ''
+  if (byId('summary').textContent !== summary + also) byId('summary').replaceChildren(summary, ...(also ? [el('b', '', also)] : []))
+
+  place(byId('lights'), keep(lights, sessions, () => Object.assign(el('span'), { lights: new Map() }), (node, one) =>
+    place(node, keep(node.lights, [{ key: '', group: one.group }, ...one.atWork.map(agent => ({ key: 'agent ' + agent.key, group: 'working' }))],
+      () => el('i'), (light, { group }) => { light.className = 'light ' + group }))))
+  byId('lights').hidden = !sessions.length
+  byId('lights').ariaLabel = [needs && needs + need(needs), agents && agents + ' working', background && background + ' in the background', count('finished') && count('finished') + ' finished'].filter(Boolean).join(', ')
 }
 
 function render(data) {
-  const { now, sessions } = data
-  const working = one => (one.group === 'working' ? 1 : 0) + one.agents.filter(agent => agent.isWorking).length
-  const agents = sessions.reduce((sum, one) => sum + working(one), 0)
-  const busy = sessions.filter(working).length
-  const needs = sessions.filter(one => one.group === 'needs').length
-  document.getElementById('headline').textContent = agents ? plural(agents, 'agent') + ' working' : needs ? plural(needs, 'session') + (needs === 1 ? ' needs you' : ' need you') : 'All quiet'
-  document.getElementById('summary').textContent = [
-    agents && 'in ' + plural(busy, 'session'), agents && needs && needs + (needs === 1 ? ' needs you' : ' need you'),
-    !agents && !needs && 'Nothing is running, and nothing needs you.'].filter(Boolean).join(' · ')
-  document.getElementById('lights').replaceChildren(...sessions.map(one => el('span', '',
-    el('i', 'light ' + one.group), ...one.agents.filter(agent => agent.isWorking).map(() => el('i', 'light working')))))
-  const list = document.getElementById('list')
-  const top = list.scrollTop
-  list.replaceChildren(...[
-    data.problem && el('p', 'problem', data.problem),
-    ...GROUPS.map(([group, title]) => {
-      const mine = sessions.filter(one => one.group === group)
-      return mine.length ? el('section', group, el('h2', '', title), ...mine.map(one => card(one, now))) : ''
-    }),
-  ].filter(Boolean))
-  list.scrollTop = top
-  document.getElementById('notify').checked = data.notifies
+  last = data
+  const now = data.now || Date.now()
+  // By the time that is shown, so that nothing changes its place just because it is active.
+  const all = (data.sessions || []).filter(Boolean).map(clean).sort((a, b) => sinceOf(b) - sinceOf(a))
+  const sessions = GROUPS.flatMap(([group]) => all.filter(one => one.group === group))
+  const list = byId('list'), focused = document.activeElement
+  const inView = !list.scrollTop ? [] : [...list.querySelectorAll('.row, .agents li')].map(node => ({ node, section: node.closest('section'), top: node.getBoundingClientRect().top }))
+    .filter(({ top, node }) => top + node.offsetHeight > list.getBoundingClientRect().top)
+
+  renderHeader(sessions)
+  put(byId('problem'), text(data.problem))
+  byId('empty').hidden = !!sessions.length
+  // A session that can't be opened has no button, so it needs another element.
+  const nodes = keep(cards, sessions.map(one => ({ ...one, key: one.key + (one.opens ? '' : ' (no button)') })), makeCard, (card, one) => updateCard(card, one, now))
+  sections.forEach((section, i) => {
+    const mine = nodes.filter(card => card.one.group === GROUPS[i][0])
+    place(section.lastElementChild, mine)
+    section.hidden = !mine.length
+  })
+  byId('notify').checked = !!data.notifies
+
+  if (focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true })
+  const still = inView.find(({ node, section }) => node.isConnected && node.closest('section') === section)
+  if (still) list.scrollTop += still.node.getBoundingClientRect().top - still.top
+  // All lights breathe together, and one that had to move doesn't start over.
+  for (const one of document.getAnimations()) if (one.startTime !== 0) one.startTime = 0
 }
-document.getElementById('notify').onchange = event => send('notify', event.target.checked)
-document.getElementById('quit').onclick = () => send('quit')
+byId('notify').onchange = event => send('notify', event.target.checked)
+byId('quit').onclick = () => send('quit')
 </script>
 </body>
 </html>
