@@ -119,11 +119,13 @@ function run() {
     got.push('closes ' + wait(() => !popover.isShown), 'gives back ' + wait(() => front() === first))
     openOverview()
     inPage('isOld = true')
-    web.reload
-    got.push('survives a reload ' + wait(() => {
+    // As the menu of a right click would do it. The view's own reload does nothing with such a page.
+    inPage('location.reload()')
+    const isBack = wait(() => {
       inPage("webkit.messageHandlers.app.postMessage({ name: 'probe', value: typeof render + (window.isOld ? ' old' : '') })")
       return seen.includes('function')
-    }))
+    })
+    got.push('survives a reload ' + isBack + (isBack ? '' : ', the page had: ' + [...new Set(seen)].join(', ')))
     got.push('shows ' + popover.isShown)
     for (const isOn of [true, false]) {
       inPage("document.getElementById('notify').click()")
