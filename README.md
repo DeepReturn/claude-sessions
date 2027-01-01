@@ -55,7 +55,7 @@ With 10 or more sessions, the quiet ones go behind a button such as **7 quiet se
 
 A session you have opened but not answered stays among those that need you for 24 hours after its last activity.
 
-At the bottom is how much of your session limit and weekly limit is used, and when each resets. This needs the [panel](#panel): Claude Code tells it the numbers after each answer, and it passes them on. So they are as of the last answer in a session that started after you installed the panel, and don't include what you have used elsewhere since. They stay hidden until the first answer, and without a Claude subscription.
+At the bottom is how much of your session limit and weekly limit is used, and when each resets. This needs the [panel](#panel): Claude Code tells it the numbers after each answer, and it passes them on. So they are as of the last answer in a session that started after you installed the panel, and don't include what you have used elsewhere since. Without a Claude subscription there are none.
 
 To start it at login, add it in System Settings > General > Login Items.
 
@@ -88,6 +88,7 @@ Both parts send nothing and don't change your Claude files. The menu bar app sto
 
 - `~/.claude/sessions` and `~/Library/Application Support/Claude/claude-code-sessions`: your sessions, their titles and whether they wait for you
 - `~/.claude/projects`: the end of the transcripts of sessions that are open, to show what you asked, what Claude said last, and what each session and agent is doing
+- `~/.claude/plugins/installed_plugins.json`: whether the panel is installed, as the menu bar app needs it to show your limits
 - the list of running processes (`ps`), to find background work and the app a session runs in
 
 The panel also asks the desktop app for its session list. Clicks use the macOS `open` command.

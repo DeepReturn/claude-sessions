@@ -98,8 +98,9 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
-    const path = e.rateLimits.length > 0 ? await limitsPath($) : ''
-    if (path !== '') {
+    const path = await limitsPath($)
+    // Without a subscription there are no limits. An empty file then tells the menu bar app not to wait for them.
+    if (path !== '' && (e.rateLimits.length > 0 || !(await $.fs.exists(path)))) {
       const limits = withReadings(await readLimits($), e.rateLimits, await $.clock.now())
       // Without the file only the limits are missing, so nothing else may fail with it.
       await $.fs.write(path, JSON.stringify(limits)).catch(() => undefined)

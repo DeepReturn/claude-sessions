@@ -1,1 +1,1 @@
-{ "name": "session-board", "version": "0.4.0", "author": { "name": "DeepReturn" }, "description": "An overview of your Claude sessions: who needs you, what each is doing, and the agents at work in it", "types": "./types/index.d.ts" }
+{ "name": "session-board", "version": "0.4.1", "author": { "name": "DeepReturn" }, "description": "An overview of your Claude sessions: who needs you, what each is doing, and the agents at work in it", "types": "./types/index.d.ts" }

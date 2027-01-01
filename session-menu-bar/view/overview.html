@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-w6IIQeRLiXPvhv2JoBRRkn3BpPcefiswh3B/XGbCFdI='; script-src 'sha256-aEfM1Xp9XI5VpNzKzOFX+ahGpaGTfeJLmLGYEATjEtY='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-CeFflmNkllAS44RMOVe9s1WywEjfvEMrpz2EljD3rm4='; script-src 'sha256-k6sunnhPLPJZu2i2bW5npKY0am28DY+Vp+M7P5sZ7f8='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
@@ -136,6 +136,7 @@
 
   /* How much of Claude's own limits is used. */
   #limits { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; border-top: 1px solid var(--edge); padding: 7px 16px 9px; font-size: 12px }
+  #hint { border-top: 1px solid var(--edge); padding: 7px 16px; color: var(--soft); font-size: 11px }
   #limits p { display: flex; justify-content: space-between }
   #limits b { font-weight: 600 }
   #limits .reset { margin-top: 2px; color: var(--soft); font-size: 11px }
@@ -170,6 +171,7 @@
   </div>
 </main>
 <div id="limits" role="group" aria-label="Your Claude limits" hidden></div>
+<p id="hint" hidden></p>
 <footer>
   <label><input type="checkbox" id="notify"> Notify me when a session needs me</label>
   <button id="quit">Quit</button>
@@ -456,6 +458,7 @@ function render(data) {
 
   renderHeader(sessions)
   renderLimits(data.limits, now)
+  put(byId('hint'), text(data.limitsHint))
   put(byId('problem'), text(data.problem))
   set(byId('empty'), 'hidden', !!sessions.length)
   const isMany = sessions.length >= MANY
