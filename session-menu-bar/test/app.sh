@@ -14,6 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+OWN_HOME=$HOME
 export HOME="$TEMP" CFFIXED_USER_HOME="$TEMP"
 bash build.sh
 codesign --verify --strict "$HOME/Applications/Claude Sessions.app"
@@ -97,4 +98,9 @@ notify true 1
 notify false 0
 ACTIONS
 diff "$TEMP/expected.txt" "$TEMP/got.txt"
+# The switch was flipped in the temporary home folder, not in your own settings.
+if grep -rqs --exclude='local.claude-sessions*' notifyWhenNeeded "$OWN_HOME/Library/Preferences"; then
+  echo "The test changed the settings in $OWN_HOME." >&2
+  exit 1
+fi
 echo "The menu entries work."
