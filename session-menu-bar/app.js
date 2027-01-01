@@ -64,6 +64,7 @@ const isOurs = one => !one.isNil() && !!loading && !!one.isEqual(loading)
 let closedAt = 0
 let rows = []
 let problem = ''
+const PLUGINS = HOME + '/.claude/plugins/installed_plugins.json'
 let limits = null // As last read. The file can be half written at the moment of a look.
 let known // The sessions that needed you at the last look; unset before the first.
 let missed = [] // Those of them that were not listed at the last look.
@@ -172,11 +173,20 @@ function look() {
   item.button.toolTip = needs + ' need you, ' + working + ' running'
 }
 
+// Without the panel there is no file with the limits, and with it only after an answer.
+function limitsHint() {
+  if (limits) return ''
+  const { plugins } = readJson(PLUGINS) || {}
+  return Object.keys(plugins || {}).some(name => name.startsWith('session-board@'))
+    ? 'Your session and weekly limit show up here once Claude has answered in a new session.'
+    : 'To see your session and weekly limit here, install the Claude Sessions panel.'
+}
+
 function draw() {
   // The data becomes part of a script, so nothing in it may end the script.
   const sessions = rows.map(row => ({ ...row, history: histories.get(row.key) }))
   limits = readJson(LIMITS) || limits
-  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, lookedAt, limits, sessions })
+  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, lookedAt, limits, limitsHint: limitsHint(), sessions })
     .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
   web.evaluateJavaScriptCompletionHandler('render(' + data + ')', ignore)
 }

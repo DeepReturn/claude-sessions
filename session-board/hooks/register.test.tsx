@@ -61,6 +61,7 @@ const engine = (on: On, sources: { list?: object[]; collected?: object[]; surfac
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
+  on('fs.exists', (_, e) => ({ value: files[e.path] !== undefined }))
   on('fs.write', (_, e) => {
     files[e.path] = e.text
     return { value: undefined }
@@ -647,6 +648,13 @@ test('writes the limits that Claude Code tells of for all sessions, and keeps wh
   })
   await $.session.measure(measured())
   expect(JSON.parse(seen.files[LIMITS] ?? '')).toEqual(limits)
+})
+
+test('writes an empty file when there are no limits, so that nobody waits for them', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const seen = engine(on, {})
+  await $.session.measure(measured())
+  expect(seen.files[LIMITS]).toBe('{}')
 })
 
 test('writes no file where there is no Mac to read it', async ($, on) => {

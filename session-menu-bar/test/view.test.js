@@ -153,6 +153,10 @@ view('the limits: how much is used and when each resets, a warning from 80 %, an
     await show(page, [], { limits: odd })
     assert.equal(await page.isVisible('#limits'), false)
   }
+  assert.equal(await page.isVisible('#hint'), false)
+  await show(page, [], { limits: null, limitsHint: 'To see your session and weekly limit here, install the Claude Sessions panel.' })
+  assert.equal(await page.isVisible('#hint'), true)
+  await fits(page)
 })
 
 view('posts what is clicked: Answer and Open open the session, the row only its details', async page => {
