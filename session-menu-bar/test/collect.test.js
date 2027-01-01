@@ -333,6 +333,22 @@ test('does not read a transcript again until it has changed, and then only what 
   assert.equal(mac.collect()[0].doing, 'Reading d.ts')
 })
 
+test('a transcript that was replaced by another, larger file is read from its start', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy' })
+  const path = mac.transcript('cli-1', [prompt('Go'), use('Read', { file_path: 'a.ts' })])
+  mac.files[path].madeAt = NOW / 1000 - 60
+  assert.equal(mac.collect()[0].asked, 'Go')
+
+  // Written to another file, which then took the name of the first.
+  mac.now += 1000
+  mac.transcript('cli-1', [prompt('Do something else, with many more words than before'), use('Edit', { file_path: 'b.ts' }), use('Edit', { file_path: 'c.ts' })])
+  mac.files[path].madeAt = mac.now / 1000
+  const row = mac.collect()[0]
+  assert.deepEqual([row.asked, row.doing], ['Do something else, with many more words than before', 'Editing c.ts'])
+  assert.deepEqual(mac.reads.at(-1), { path, from: 0, length: Buffer.byteLength(mac.files[path].text) })
+})
+
 test('odd, broken and unreadable files hide neither their session nor the others', () => {
   const mac = fakeMac(NOW)
   const odd = [

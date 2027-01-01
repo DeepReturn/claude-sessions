@@ -179,6 +179,8 @@ function follow(path, isAgent, since = Infinity) {
   if (about.isNil()) return null
   const size = Number(about.fileSize)
   const fileAt = about.fileModificationDate.timeIntervalSince1970 * 1000
+  // A file that was written anew under the same name was made at another time. 0 where the system does not say.
+  const made = about.fileCreationDate.isNil() ? 0 : about.fileCreationDate.timeIntervalSince1970 * 1000
   let one = transcripts[path]
   const isShort = one && one.from > since && !one.isMost
   if (!one || isShort || one.size !== size || one.fileAt !== fileAt) {
@@ -192,7 +194,7 @@ function follow(path, isAgent, since = Infinity) {
         try { note(one, JSON.parse(fromUtf8(row)), isAgent) } catch (_) {}
       }
     }
-    if (one && !isShort && size > one.size && size - one.end <= MOST_BYTES) take()
+    if (one && !isShort && size > one.size && one.made === made && size - one.end <= MOST_BYTES) take()
     else for (let length = TAIL_BYTES; ; length *= 4) {
       one = { end: Math.max(0, size - length), calls: new Map(), ended: new Map(), tool: null, hasAnswer: false, isEnded: false,
         isMost: size <= length || length >= MOST_BYTES, from: 0, last: 0, promptAt: 0, branch: '', model: '', contextTokens: 0, asked: '', said: '', fails: 0, about: one && one.about }
@@ -201,7 +203,8 @@ function follow(path, isAgent, since = Infinity) {
     }
     one.size = size
     one.fileAt = fileAt
-    one.madeAt = about.fileCreationDate.isNil() ? fileAt : about.fileCreationDate.timeIntervalSince1970 * 1000
+    one.made = made
+    one.madeAt = made || fileAt
     if (isAgent && !one.about) one.about = readJson(path.replace(/\.jsonl$/, '.meta.json'))
   }
   return followed[path] = one
