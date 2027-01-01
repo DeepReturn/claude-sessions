@@ -72,7 +72,8 @@ unset CLAUDE_SESSIONS_DUMP
 FINDER=$(pgrep -x Finder | head -1)
 echo "{\"pid\": $FINDER, \"sessionId\": \"cli-finder\", \"cwd\": \"/x/shop\", \"name\": \"In a terminal\", \"status\": \"busy\", \"statusUpdatedAt\": $NOW}" > "$LIVE/finder.json"
 {
-  sed 's/^function run()/function start()/' sessions.js
+  cat ../session-board/collect.js
+  sed 's/^function run()/function start()/' app.js
   cat <<'JS'
 function run() {
   $.NSApplication.sharedApplication

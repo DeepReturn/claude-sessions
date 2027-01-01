@@ -1,10 +1,11 @@
-// Runs sessions.js under Node with stand-ins for the parts of macOS it uses, so the
+// Runs the menu bar app under Node with stand-ins for the parts of macOS it uses, so the
 // tests go through the real script, from the files it reads to the menu it builds.
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-const SOURCE = path.join(__dirname, '..', 'sessions.js')
+const COLLECT = path.join(__dirname, '..', '..', 'session-board', 'collect.js')
+const APP = path.join(__dirname, '..', 'app.js')
 const HOME = '/Users/x'
 const LIVE = HOME + '/.claude/sessions'
 const SAVED = HOME + '/Library/Application Support/Claude/claude-code-sessions/a/b'
@@ -76,7 +77,8 @@ function fakeMac(now) {
   class FakeDate extends Date { static now() { return mac.now } }
 
   const context = vm.createContext({ ObjC, $, Application: { currentApplication: () => app }, Date: FakeDate })
-  vm.runInContext(fs.readFileSync(SOURCE, 'utf8'), context, { filename: SOURCE })
+  const source = fs.readFileSync(COLLECT, 'utf8') + fs.readFileSync(APP, 'utf8')
+  vm.runInContext(source, context, { filename: 'sessions.js' })
 
   return Object.assign(mac, {
     run: () => context.run(),

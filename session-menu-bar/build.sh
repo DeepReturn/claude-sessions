@@ -8,7 +8,8 @@ if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
 fi
 cd "$(dirname "$0")"
 APP="$HOME/Applications/Claude Sessions.app"; TMP=$(mktemp -d); trap 'rm -r "$TMP"' EXIT
-osacompile -l JavaScript -s -o "$TMP/a.app" sessions.js
+cat ../session-board/collect.js app.js > "$TMP/sessions.js"
+osacompile -l JavaScript -s -o "$TMP/a.app" "$TMP/sessions.js"
 P="$TMP/a.app/Contents/Info.plist"
 plutil -replace LSUIElement -bool true "$P"
 plutil -replace CFBundleIdentifier -string local.claude-sessions "$P"
