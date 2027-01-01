@@ -103,7 +103,7 @@ function run() {
     for (let i = 0; i < 200 && !isDone(); i++) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1))
     return isDone()
   }
-  const inPage = script => web.evaluateJavaScriptCompletionHandler(script, $())
+  const inPage = script => web.evaluateJavaScriptCompletionHandler(script, ignore)
   const front = () => ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)
   const opened = []
   const open = openSession

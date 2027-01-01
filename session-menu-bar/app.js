@@ -43,9 +43,11 @@ ObjC.registerSubclass({
   },
 })
 
-// For an object that is left out, pass $(): null would arrive as an object of its own.
 // Cocoa alone doesn't keep these alive, so they stay here for as long as the app runs.
 let target, item, quitMenu, popover, web
+// An object that is left out must be $(), as null arrives as an object of its own. But a
+// callback must be a function, or the app crashes once it is called.
+const ignore = () => {}
 let isLoaded = false
 let closedAt = 0
 let rows = []
@@ -112,7 +114,7 @@ function draw() {
   // The data becomes part of a script, so nothing in it may end the script.
   const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, sessions: rows })
     .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
-  web.evaluateJavaScriptCompletionHandler('render(' + data + ')', $())
+  web.evaluateJavaScriptCompletionHandler('render(' + data + ')', ignore)
 }
 
 function openOverview() {
