@@ -29,8 +29,8 @@ const changedAt = path => {
 // The saved files are large, so each is read again only once it has changed.
 const saved = {}
 let savedAt = 0
-function readSaved(now) {
-  if (now - savedAt < SAVED_S * 1000) return
+function readSaved(now, isDue) {
+  if (!isDue && now - savedAt < SAVED_S * 1000) return
   savedAt = now
   const seen = {}
   for (const a of names(SAVED)) for (const b of names(SAVED + '/' + a)) {
@@ -96,16 +96,21 @@ function appOf(pid, parents) {
   return ''
 }
 
+let liveStatus = {}
+
 function collect(now) {
-  readSaved(now)
+  const live = names(LIVE).filter(name => name.endsWith('.json')).map(name => [name, readJson(LIVE + '/' + name)])
+    .filter(([, d]) => d && d.pid && $.kill(d.pid, 0) === 0)
+  // When a turn starts or ends, an open question may have been answered.
+  const before = liveStatus
+  liveStatus = Object.fromEntries(live.map(([name, d]) => [name, d.status]))
+  readSaved(now, Object.keys(liveStatus).some(name => before[name] !== liveStatus[name]))
   const byId = {}
   for (const one of Object.values(saved)) byId[one.id] = one
   const rows = {}
   for (const one of Object.values(saved)) {
     if (one.isAsking && (!one.isSeen || now - one.at <= SEEN_ASK_MS)) rows[one.id] = { key: one.id, opens: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs' }
   }
-  const live = names(LIVE).filter(name => name.endsWith('.json')).map(name => [name, readJson(LIVE + '/' + name)])
-    .filter(([, d]) => d && d.pid && $.kill(d.pid, 0) === 0)
   const { commands, agents, parents } = readBackground(live.map(([, d]) => d.sessionId || ''))
   for (const [name, d] of live) {
     let at = d.statusUpdatedAt || d.updatedAt || 0
@@ -116,7 +121,7 @@ function collect(now) {
       : background ? 'background'
       : now - at <= RECENT_MS ? 'finished' : ''
     if (group === 'background') at = background
-    const id = d.hostSessionId || ''
+    const id = /^local_[\w-]+$/.test(d.hostSessionId) ? d.hostSessionId : ''
     if ((group === 'finished' || group === 'background') && rows[id]) continue
     if (group === '') continue
     rows[id || name] = {
