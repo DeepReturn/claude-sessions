@@ -44,8 +44,14 @@ export type Row = {
   app: string
 }
 
+/** How much of one of Claude's limits was used when Claude last answered, in ms since the epoch. */
+export type Limit = { percent: number; resetsAt: number; at: number }
+/** By the names Claude Code gives them: the session's 5 hours, and the week. */
+export type Limits = { five_hour?: Limit; seven_day?: Limit }
+
 export type Board = {
   rows: Row[]
+  limits: Limits
   /** When the sessions were last read; 0 before the first read. */
   readAt: number
   /** True when only this Mac's own files could be read, not the app's list. */
