@@ -14,10 +14,10 @@ ObjC.registerSubclass({
     'pressIcon:': {
       types: ['void', ['id']],
       implementation: _ => {
-        const event = $.NSApplication.sharedApplication.currentEvent
-        const isRight = !event.isNil() && (Number(event.type) === $.NSEventTypeRightMouseDown
-          || (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0)
-        if (isRight) quitMenu.popUpMenuPositioningItemAtLocationInView($(), $.NSMakePoint(0, item.button.bounds.size.height + 4), item.button)
+        // The buttons and keys that are down now, as the current event can already be another one.
+        const isRight = (Number($.NSEvent.pressedMouseButtons) & 2) !== 0
+          || (Number($.NSEvent.modifierFlags) & $.NSEventModifierFlagControl) !== 0 || wasRight()
+        if (isRight) showQuitMenu()
         else if (popover.isShown) popover.close
         // The press that closes the popover also arrives here, and must not open it again.
         else if (Date.now() - closedAt > 200) openOverview()
@@ -65,6 +65,22 @@ function notifyNew(needing) {
   if (!added.length || !notifies()) return
   if (added.length === 1) notify('Claude needs you', added[0].title + (added[0].project ? ' (' + added[0].project + ')' : ''))
   else notify(added.length + ' Claude sessions need you', added.map(row => row.title).join(', '))
+}
+
+// A quick right click can be over before its action arrives.
+function wasRight() {
+  const event = $.NSApplication.sharedApplication.currentEvent
+  if (event.isNil()) return false
+  return [$.NSEventTypeRightMouseDown, $.NSEventTypeRightMouseUp].includes(Number(event.type))
+    || (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0
+}
+
+// An icon that has a menu shows it at every click, so it has one only for this click.
+function showQuitMenu() {
+  popover.close
+  item.menu = quitMenu
+  item.button.performClick($())
+  item.menu = $()
 }
 
 const quit = () => $.NSApplication.sharedApplication.terminate(null)

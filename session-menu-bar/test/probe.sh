@@ -4,7 +4,10 @@ cd "$(dirname "$0")/.." || exit 1
 OUT=$1; mkdir -p "$OUT"
 REAL=$HOME
 export HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home"
+cp app.js "$OUT/app.js.saved"
+sed -i '' "s/^        if (isRight) showQuitMenu/        console.log('press', isRight, Number(\$.NSEvent.pressedMouseButtons), \$.NSApplication.sharedApplication.currentEvent.isNil() ? 'nil' : Number(\$.NSApplication.sharedApplication.currentEvent.type))\n&/" app.js
 bash build.sh
+cp "$OUT/app.js.saved" app.js
 mkdir -p "$HOME/.claude/sessions"
 F=$(pgrep -x Finder | head -1)
 echo "{\"pid\": $F, \"sessionId\": \"cli-f\", \"cwd\": \"/x/shop\", \"name\": \"Evil </script><b>title\", \"status\": \"busy\", \"statusUpdatedAt\": $(($(date +%s)*1000))}" > "$HOME/.claude/sessions/f.json"
@@ -78,7 +81,7 @@ act click 300 500; sleep 1; see 5-outside-closed
 act right $X $Y; sleep 1; see 6-right-menu
 act key 53; sleep 1
 act control $X $Y; sleep 1; see 7-control-menu
-act key 53; sleep 1
+act click 300 500; sleep 1; see 7b-menu-closed
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' 2>&1
 sleep 2; open "$HOME/Applications/Claude Sessions.app"; sleep 3; see 8-reopen-dark
 pgrep -fl 'applet|WebContent' ; ps -o rss= -p "$APP"
