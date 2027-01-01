@@ -31,7 +31,7 @@ function fakeMac(now) {
     commands: [], opened: [], notifications: [], prefs: {}, isQuit: false,
     page: null, // what render() in the page got last
     pageText: '<!DOCTYPE html>', event: { type: 1, modifierFlags: 0 }, menusShown: 0,
-    button: { bounds: { size: { height: 24 } }, sendActionOn() {} },
+    button: { bounds: { size: { height: 24 } }, sendActionOn() {}, performClick() { mac.menusShown++ } },
   }
 
   const entries = dir => [...new Set(Object.keys(mac.files)
@@ -114,8 +114,9 @@ function fakeMac(now) {
       terminate: () => { mac.isQuit = true }, activateIgnoringOtherApps() {},
       get currentEvent() { return some(mac.event) },
     } },
-    NSEventTypeRightMouseDown: 3, NSEventModifierFlagControl: 1 << 18,
-    NSMakeRect() {}, NSMakeSize() {}, NSMakePoint() {},
+    NSEvent: { pressedMouseButtons: 0, modifierFlags: 0 },
+    NSEventTypeRightMouseDown: 3, NSEventTypeRightMouseUp: 4, NSEventModifierFlagControl: 1 << 18,
+    NSMakeRect() {}, NSMakeSize() {},
     NSBundle: { mainBundle: { pathForResourceOfType: (name, type) => `/App/${name}.${type}` } },
     WKWebViewConfiguration: { alloc: { init: {
       preferences: {}, userContentController: { addScriptMessageHandlerName() {}, addUserScript() {} },
@@ -130,7 +131,6 @@ function fakeMac(now) {
     NSStatusBar: { systemStatusBar: { statusItemWithLength: () => ({ button: mac.button }) } },
     NSMenu: { alloc: { init: {
       addItemWithTitleActionKeyEquivalent: () => ({}),
-      popUpMenuPositioningItemAtLocationInView: () => { mac.menusShown++ },
     } } },
   })
 
