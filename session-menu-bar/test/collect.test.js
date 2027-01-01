@@ -176,7 +176,7 @@ test('lists the commands in the background, without those that are waited for', 
 
 test('shows what each agent is for and does', () => {
   const rows = [prompt('Build it', { timestamp: time(6 * MIN) }), use('Edit', { file_path: '/a/Button.tsx' }, { ago: MIN })]
-  assert.deepEqual(agentsOf(rows), [{ id: 'a1', title: 'Build the button', type: 'builder', doing: 'Editing Button.tsx', startedAt: NOW - 6 * MIN, at: NOW - MIN, isWorking: true }])
+  assert.deepEqual(agentsOf(rows), [{ id: 'a1', title: 'Build the button', type: 'builder', doing: 'Editing Button.tsx', startedAt: NOW - 6 * MIN, at: NOW - MIN, isWorking: true, said: '', trouble: '' }])
   assert.deepEqual(agentsOf(rows, { meta: null }).map(one => [one.title, one.type]), [['Agent', '']])
   assert.equal(agentsOf([use('Agent')])[0].doing, 'Waiting for its agents')
 })
@@ -413,4 +413,108 @@ test('leaves out a crashed session whose process number another program has now'
   mac.live(2, { status: 'busy', startedAt: NOW - 60 * MIN })
   mac.ps = 'P 1 0 05:00\rP 2 0 01:00:10'
   assert.deepEqual(mac.collect().map(session => session.key), ['2.json'])
+})
+
+const failed = (call = 'none', more = {}) => result(call, { ...more, block: { is_error: true, ...more.block } })
+const idle = { status: 'idle', statusUpdatedAt: NOW - MIN }
+
+test('shows what the person last asked, in one line', () => {
+  const asked = (...rows) => one({}, [prompt('Make the button blue'), ...rows]).asked
+  assert.equal(asked(), 'Make the button blue')
+  assert.equal(asked(text('Done'), prompt([{ type: 'image' }, { type: 'text', text: 'And\n the\u202e border ' }]), use('Read')), 'And the border')
+  assert.equal(one(idle, [prompt('Make the button blue'), text('Done')]).asked, 'Make the button blue')
+  const long = asked(prompt('a'.repeat(300)))
+  assert.equal(long, 'a'.repeat(119) + '…')
+  // What Claude Code, another session or a command wrote is not what the person asked.
+  const notices = [
+    result('none'), prompt('A reminder', { isMeta: true }), prompt('In short', { isCompactSummary: true }),
+    prompt('A wake', { promptSource: 'system' }), prompt('From a peer', { turnOrigin: 'peer' }), prompt('An agent ended', { turnOrigin: 'task_notification' }),
+    prompt('A notice', { origin: { kind: 'task-notification' } }), prompt('<command-name>/clear</command-name>'), prompt('<command-message>clear</command-message>'),
+    prompt('<local-command-stdout>x</local-command-stdout>'), prompt('<bash-input>ls</bash-input>'), prompt('[Request interrupted by user]'),
+    prompt([{ type: 'text', text: ' ' }]), { ...prompt('Of an agent'), isSidechain: true },
+  ]
+  for (const row of notices) assert.equal(asked(row), 'Make the button blue', JSON.stringify(row))
+  assert.equal(one({}, [use('Read')]).asked, '')
+  assert.equal(one({}).asked, '')
+})
+
+test('shows the start of what Claude last said, as plain text, once it does not work', () => {
+  const said = (words, fields = idle) => one(fields, [prompt('Go'), text('Before'), text(words), use('Read', {}, { call: 'c1' }), result('c1'), text(' \n')]).said
+  assert.equal(said('## Result\n\nThe **button** now uses `save()`, see [the\u202e notes](https://example.com/a).'), 'Result The button now uses save(), see the notes.')
+  assert.equal(said('Done'), 'Done')
+  assert.equal(said('Done', { status: 'waiting' }), 'Done')
+  assert.equal(one({ status: 'idle', statusUpdatedAt: NOW - 20 * MIN }, [text('Started it')], mac => { mac.ps = 'C 1 00:10' }).said, 'Started it')
+  assert.equal(said('Done', { status: 'busy' }), '')
+  assert.equal(one(idle, [use('Read')]).said, '')
+  assert.equal(one(idle, [text({ odd: 1 })]).said, '')
+  // Ends with a whole sentence where one fits.
+  const short = 'The first part is done. Version 2. The second part too! '
+  assert.equal(said(short + 'x'.repeat(300) + '. More.'), short.trim())
+  assert.equal(said('The first part is done. Then: 1. ' + 'x'.repeat(300)), 'The first part is done.') // not after the number of a list
+  assert.equal(said('word '.repeat(39) + 'last.'), 'word '.repeat(39) + 'last.')
+  const cut = said('word '.repeat(100))
+  assert.equal(cut.length, 200)
+  assert.match(cut, /^(word )+word…$/)
+  assert.equal([...said('\u{1F600}'.repeat(400))].length, 200)
+})
+
+test('says that the last steps failed, from three in a row', () => {
+  const trouble = rows => one({}, [use('Bash'), ...rows]).trouble
+  const ok = result('none')
+  assert.equal(trouble([failed(), failed()]), '')
+  assert.equal(trouble([failed(), failed(), failed()]), 'The last 3 steps failed')
+  assert.equal(trouble([ok, failed(), failed(), prompt('Go on'), failed(), text('Hm'), failed()]), 'The last 4 steps failed')
+  assert.equal(one(idle, [failed(), failed(), failed(), text('I give up')]).trouble, 'The last 3 steps failed')
+  assert.equal(trouble([failed(), failed(), failed(), ok]), '')
+  assert.equal(trouble([failed(), failed(), ok, failed()]), '')
+  // That the person said no is neither a failure nor a success.
+  const no = [
+    failed('none', { block: { content: "The user doesn't want to proceed with this tool use." } }),
+    failed('none', { block: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }),
+    failed('none', { row: { toolUseResult: 'User rejected tool use' } }),
+  ]
+  for (const row of no) {
+    assert.equal(trouble([failed(), failed(), row]), '')
+    assert.equal(trouble([failed(), failed(), row, failed()]), 'The last 3 steps failed')
+  }
+  assert.equal(trouble([failed(), failed(), failed('none', { row: { toolUseResult: 'Error: no such file' } })]), 'The last 3 steps failed')
+  assert.equal(trouble([{ ...failed(), isSidechain: true }, failed(), failed()]), '')
+  assert.equal(one({}).trouble, '')
+})
+
+test('shows what an agent said at its end, and that its last steps failed', () => {
+  const [ended] = agentsOf([use('Read'), text('**Found** it in `a.ts`.')])
+  assert.deepEqual([ended.isWorking, ended.said, ended.trouble], [false, 'Found it in a.ts.', ''])
+  const handback = message => [text('I will report'), use('SubagentHandback', { message }, { call: 'c1' }), result('c1')]
+  assert.equal(agentsOf(handback('## Report\nAll\u202e three pass.'))[0].said, 'Report All three pass.')
+  for (const odd of ['', ' ', 5, undefined]) assert.equal(agentsOf(handback(odd))[0].said, 'I will report')
+  const [working] = agentsOf([text('I will look'), failed(), failed(), failed(), use('Read')])
+  assert.deepEqual([working.isWorking, working.said, working.trouble], [true, '', 'The last 3 steps failed'])
+  assert.equal(agentsOf([failed(), failed(), failed(), text('I give up')])[0].trouble, 'The last 3 steps failed')
+  assert.equal(agentsOf([failed(), failed(), failed(), result('none'), text('Done')])[0].trouble, '')
+  // An agent of which nothing can be read.
+  const [unread] = one({}, [use('Agent')], mac => { mac.files[mac.transcript('cli-1', [use('Read')], { agent: 'a1' })].isLocked = true }).agents
+  assert.deepEqual([unread.said, unread.trouble], ['', ''])
+})
+
+test('a finished session is shown for an hour', () => {
+  const shown = ago => {
+    const mac = fakeMac(NOW)
+    mac.live(1, { status: 'idle', statusUpdatedAt: NOW - ago })
+    return mac.collect().map(session => session.group)
+  }
+  assert.deepEqual(shown(59 * MIN), ['finished'])
+  assert.deepEqual(shown(61 * MIN), [])
+})
+
+test('says when the transcript of a session last got an entry', () => {
+  const rows = [prompt('Go', { timestamp: time(30 * MIN) }), use('Bash', {}, { ago: 9 * MIN })]
+  const session = one({ statusUpdatedAt: NOW - 30 * MIN }, rows)
+  assert.deepEqual([session.lastAt, session.at], [NOW - 9 * MIN, NOW - 30 * MIN])
+  assert.equal(one(idle, [...rows, { ...use('Read', {}, { ago: MIN }), isSidechain: true }]).lastAt, NOW - 9 * MIN)
+  assert.equal(one({}, [{ ...use('Read'), timestamp: 'odd' }]).lastAt, 0)
+  assert.equal(one({}).lastAt, 0)
+  // A working agent has it as `at`, whenever its file was last written.
+  const agent = [prompt('Build it', { timestamp: time(20 * MIN) }), use('Bash', {}, { ago: 9 * MIN })]
+  assert.deepEqual(agentsOf(agent, { at: NOW - 2 * MIN }).map(one => [one.isWorking, one.at]), [[true, NOW - 9 * MIN]])
 })

@@ -9,6 +9,7 @@ const LIVE = HOME + '/.claude/sessions'
 const SAVED = HOME + '/Library/Application Support/Claude/claude-code-sessions'
 const SAVED_S = 30
 const RECENT_MS = 10 * 60000
+const FINISHED_MS = 60 * 60000
 const SEEN_ASK_MS = 24 * 3600000
 const TAIL_BYTES = 256 * 1024
 const MOST_BYTES = 4 * 1024 * 1024
@@ -37,6 +38,15 @@ function line(text, max = 80) {
   const all = [...text.slice(0, max * 4).replace(/[\s\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').trim()]
   return all.length > max ? all.slice(0, max - 1).join('').trim() + '…' : all.join('')
 }
+
+// The start of what Claude said, without its Markdown, up to the end of a sentence if one fits.
+function saying(text) {
+  if (typeof text !== 'string') return ''
+  const all = line(text.slice(0, 2000).replace(/^[ \t]*#+[ \t]+/gm, '').replace(/\*\*|`+/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1'), 500)
+  const [whole] = /^[^]{0,198}[^\s\d][.!?。](?= )/.exec(all) || []
+  return all.length <= 200 ? all : whole || line(all, 200)
+}
+const troubleOf = one => (one && one.fails >= 3 ? 'The last ' + one.fails + ' steps failed' : '')
 
 // 'claude-opus-5-6' is 'Opus 5.6', and the older 'claude-3-5-sonnet-20241022' is 'Sonnet 3.5'.
 function modelName(id) {
@@ -105,8 +115,11 @@ function note(one, d, isAgent) {
     // Each block of a message has its own line. A new message means that the tools of the one before are done.
     if (id !== one.message) one.calls.clear()
     one.message = id
-    for (const { type, id: call, name, input } of blocks) {
+    for (const { type, id: call, name, input, text } of blocks) {
+      if (type === 'text' && saying(text)) one.said = saying(text)
       if (type !== 'tool_use') continue
+      // An agent can hand over its result in a tool call.
+      if (name === 'SubagentHandback' && input && saying(input.message)) one.said = saying(input.message)
       const [doing, want] = phrases(String(name), input || {})
       const asks = name === 'AskUserQuestion' && input && Array.isArray(input.questions) ? input.questions[0] : null
       one.tool = { name, doing, want, question: asks ? line(asks.question, 300) : '' }
@@ -124,7 +137,11 @@ function note(one, d, isAgent) {
   if (!results.length && /^<(local-command|bash-)/.test(first)) return
   one.last = at
   one.isEnded = false
-  for (const { tool_use_id: call, is_error: isError } of results) {
+  for (const { tool_use_id: call, is_error: isError, content: body } of results) {
+    // That the person said no to a tool is neither a failure nor a success.
+    const isNo = /^User rejected/.test(d.toolUseResult) || /^(The user doesn't want to|\[Request interrupted)/.test(typeof body === 'string' ? body : ((body || [])[0] || {}).text)
+    if (!isError) one.fails = 0
+    else if (!isNo) one.fails++
     const { name } = one.calls.get(call) || {}
     one.calls.delete(call)
     const about = d.toolUseResult || {}
@@ -137,6 +154,9 @@ function note(one, d, isAgent) {
   one.tool = null
   if (first.startsWith('[Request interrupted')) one.isEnded = true
   else one.promptAt = at
+  // A notice from Claude Code, from another session or about a slash command is not what the person asked.
+  const isNotice = d.origin || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin) || /^\s*(<command-|\[Request interrupted)/.test(first)
+  if (!isNotice && line(first)) one.asked = line(first, 120)
 }
 
 // Transcripts grow to many MB. Reads only the end of each, and after that only what was added.
@@ -164,7 +184,7 @@ function follow(path, isAgent, since = Infinity) {
     if (one && !isShort && size > one.size && size - one.end <= MOST_BYTES) take()
     else for (let length = TAIL_BYTES; ; length *= 4) {
       one = { end: Math.max(0, size - length), calls: new Map(), ended: new Map(), tool: null, hasAnswer: false, isEnded: false,
-        isMost: size <= length || length >= MOST_BYTES, from: 0, last: 0, promptAt: 0, branch: '', model: '', contextTokens: 0, about: one && one.about }
+        isMost: size <= length || length >= MOST_BYTES, from: 0, last: 0, promptAt: 0, branch: '', model: '', contextTokens: 0, asked: '', said: '', fails: 0, about: one && one.about }
       take()
       if (one.isMost || (one.from <= since && one.hasAnswer && (isAgent || one.promptAt))) break
     }
@@ -187,7 +207,7 @@ function agentsOf(files, mainPath, d, turnAt, now) {
   return all.map(({ path, at: fileAt, one }) => {
     const id = path.split('/').pop().slice(6, -6)
     // Nothing can be read: it works if it wrote after the turn ended.
-    if (!one || !one.last) return [{ id, title: 'Agent', type: '', doing: '', startedAt: fileAt, at: fileAt, isWorking: fileAt > turnAt + 5000 && now - fileAt <= 2 * 60000 }, null]
+    if (!one || !one.last) return [{ id, title: 'Agent', type: '', doing: '', startedAt: fileAt, at: fileAt, isWorking: fileAt > turnAt + 5000 && now - fileAt <= 2 * 60000, said: '', trouble: '' }, null]
     const about = one.about || {}
     const endedAt = Math.max(ended.get(id) || 0, ended.get(about.toolUseId) || 0)
     // An agent that has ended can get a new message and go on.
@@ -196,6 +216,7 @@ function agentsOf(files, mainPath, d, turnAt, now) {
       id, title: line(about.description) || 'Agent', type: line(about.agentType),
       doing: isWorking ? doingOf(one, [...one.calls.values()].some(call => isAgentTool(call.name))) : '',
       startedAt: one.promptAt || one.madeAt, at: Math.max(one.last, endedAt), isWorking,
+      said: isWorking ? '' : one.said, trouble: troubleOf(one),
     }, one]
   }).filter(([agent]) => agent.isWorking || now - agent.at <= RECENT_MS).sort(([a], [b]) => b.isWorking - a.isWorking || b.at - a.at)
 }
@@ -300,13 +321,17 @@ const BLANK = {
   title: '', project: '', branch: '',
   where: 'Claude app', // or the name of the app it runs in, such as 'Terminal'
   at: 0, // last activity; for 'needs' since when it waits
+  lastAt: 0, // when its transcript last got an entry
   startedAt: 0, // start of the turn that is running, or else of the session
   question: '', // what it asks you
+  asked: '', // what you last asked, in one line
+  said: '', // the start of what Claude last said; '' while it works
+  trouble: '', // 'The last 3 steps failed', when the newest steps all did
   doing: '', // one short line, such as 'Editing csv.ts'
   model: '', // such as 'Opus 5.6'
   contextTokens: 0,
   commands: [], // { startedAt } for each command still running in the background
-  agents: [], // { id, title, type, doing, startedAt, at, isWorking }
+  agents: [], // { id, title, type, doing, startedAt, at, isWorking, said, trouble }; said once it has ended
 }
 
 function collect(now) {
@@ -330,7 +355,7 @@ function collect(now) {
     let at = d.statusUpdatedAt || d.updatedAt || 0
     const id = /^local_[\w-]+$/.test(d.hostSessionId) ? d.hostSessionId : ''
     const isOn = d.status === 'waiting' || d.status === 'busy'
-    const isRecent = now - at <= RECENT_MS
+    const isRecent = now - at <= FINISHED_MS
     const mine = files[d.sessionId] || { main: null, agents: [] }
     const started = (commands[d.pid] || []).sort((a, b) => a - b)
     if (!isOn && !isRecent && !started.length && !mine.agents.length && !rows[id]) return
@@ -350,6 +375,7 @@ function collect(now) {
       commands: started.slice(0, Math.max(0, started.length - waited)).map(startedAt => ({ startedAt })),
       agents: agents.map(([agent]) => agent),
       startedAt: (isOn && main && main.promptAt) || d.startedAt || 0,
+      lastAt: main ? main.last : 0, asked: main ? main.asked : '', said: main && d.status !== 'busy' ? main.said : '', trouble: troubleOf(main),
     }
     if (!isOn && rows[id]) {
       Object.assign(rows[id], details)
