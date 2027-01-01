@@ -588,6 +588,42 @@ view('nothing changes in the page when nothing changed in the sessions', async p
   assert.deepEqual(await page.evaluate(() => changes), [])
 })
 
+view('what is cut off can be read in full under the pointer, and only there', async page => {
+  const long = 'Rewrite the whole checkout so that it works with the new payment provider and the old one'
+  const doing = 'Reading every file of the payment module, one after the other, to find where the old provider is called'
+  const about = 'Looking through all of the templates for the old button, which takes longer than expected today'
+  await show(page, [
+    session('a', { title: long, doing, agents: [agent('1', { title: 'Agent with a rather long name that has no room', doing: about })] }),
+    session('b', { title: 'Short', doing: 'Editing a.js' }),
+    ...['c', 'd', 'e', 'f'].map(key => session(key)),
+  ])
+  await page.evaluate(() => {
+    window.changes = []
+    new MutationObserver(all => changes.push(...all.map(one => one.attributeName))).observe(document.body, { attributes: true, subtree: true })
+  })
+  await page.evaluate(() => render(last))
+  assert.equal(await page.locator('[title]').count(), 0, 'no title without the pointer')
+  const cut = row(page, long).locator('.toggle')
+  assert.ok(await cut.evaluate(one => one.scrollWidth > one.clientWidth), 'the title is cut')
+  await cut.hover()
+  assert.equal((await cut.getAttribute('title')).split('\n')[0], long)
+  await row(page, 'Short').locator('.toggle').hover()
+  assert.equal(await page.locator('[title]').count(), 0, 'nothing is cut here, and the title is gone where the pointer was')
+  await row(page, 'Short').locator('.toggle').click()
+  assert.ok(await row(page, long).locator('.doing').evaluate(one => one.scrollWidth > one.clientWidth), 'closed, the line is cut')
+  await cut.hover()
+  assert.deepEqual((await cut.getAttribute('title')).split('\n').filter(one => one === long || one === doing), [long, doing], 'the head is one target, so its title has the cut line too')
+  await cut.click()
+  const line = row(page, long).locator('.agents .about')
+  await line.hover()
+  assert.equal(await line.getAttribute('title'), 'builder · ' + about)
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => { changes.length = 0; render(last) })
+  await page.evaluate(() => new Promise(done => setTimeout(done)))
+  assert.deepEqual(await page.evaluate(() => changes), [], 'a render sets no title')
+  assert.equal(await page.locator('[title]').count(), 0)
+})
+
 view('has headings, named buttons, and a name for each light, pip and strip', async page => {
   await page.evaluate(data => render(data), demo(NOW))
   const all = await page.locator('body').ariaSnapshot()
@@ -600,6 +636,47 @@ view('has headings, named buttons, and a name for each light, pip and strip', as
   assert.ok(await button.evaluate(one => one === document.activeElement && getComputedStyle(one, '::after').outlineStyle === 'solid'))
   await page.keyboard.press('Enter')
   assert.equal(await page.evaluate(() => posted[0].value), 'local_1')
+})
+
+// A dot has no text, so it needs 3:1 against what is next to it, on the plain, the pointed-at and the open row.
+for (const colorScheme of ['light', 'dark']) view('the pip of a finished agent has enough contrast and is calmer than one at work, ' + colorScheme, { colorScheme }, async page => {
+  const agents = [agent('1', { isWorking: false, said: 'Done' }), agent('2')]
+  await show(page, [session('a', { agents }), session('b', { agents, group: 'needs', question: 'Which one?' }), session('c', { agents })])
+  const measure = () => page.evaluate(() => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    const paint = colors => {
+      canvas.clearRect(0, 0, 1, 1)
+      for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1) }
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }
+    const light = rgb => rgb.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+    const ink = getComputedStyle(document.body).color.replace('rgb(', 'rgba(').replace(')', ', .05)')
+    const found = []
+    for (const one of document.querySelectorAll('.pip.done, .pip.working')) {
+      if (!one.checkVisibility()) continue
+      const grounds = []
+      for (let up = one.parentElement; up; up = up.parentElement) grounds.unshift(getComputedStyle(up).backgroundColor)
+      const { backgroundColor, opacity } = getComputedStyle(one)
+      const own = backgroundColor.replace('rgb(', 'rgba(').replace(')', `, ${one.classList.contains('done') ? opacity : 1})`)
+      // In the head the pointer lays its color over the ground and the pip alike.
+      for (const over of one.closest('.head') ? [[], [ink]] : [[]]) {
+        const [a, b] = [light(paint([...grounds, ...over])), light(paint([...grounds, own, ...over]))]
+        found.push({ kind: one.className, where: one.closest('.row').className + (one.closest('.head') ? ' head' : '') + (over.length ? ' hover' : ''), contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) })
+      }
+    }
+    return found
+  })
+  const found = [...await measure()]
+  await row(page, 'Title b').locator('.toggle').click()
+  found.push(...await measure())
+  const done = found.filter(one => one.kind === 'pip done'), wheres = new Set(done.map(one => one.where))
+  for (const where of ['row working head', 'row working head hover', 'row working open', 'row needs head', 'row needs head hover', 'row needs open']) assert.ok(wheres.has(where), 'measured on: ' + where)
+  for (const one of done) {
+    assert.ok(one.contrast >= 3, `${one.where}: ${one.contrast.toFixed(2)}`)
+    const working = found.find(other => other.kind === 'pip working' && other.where === one.where)
+    assert.ok(one.contrast < working.contrast, `${one.where}: calmer than ${working.contrast.toFixed(2)}`)
+  }
+  console.log(colorScheme, 'done pips:', Math.min(...done.map(one => one.contrast)).toFixed(2), 'to', Math.max(...done.map(one => one.contrast)).toFixed(2))
 })
 
 for (const colorScheme of ['light', 'dark']) view('text has enough contrast, ' + colorScheme, { colorScheme }, async page => {
