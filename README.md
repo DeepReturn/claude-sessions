@@ -34,7 +34,7 @@ It downloads the source, builds `Claude Sessions.app` on your Mac, puts it in `~
 
 You can read [install.sh](install.sh) first. To build from a copy you already have, run `bash session-menu-bar/build.sh`.
 
-Click the icon to open the overview. At the top is the number of agents working right now: every session in the middle of a turn, plus every agent it has started.
+Click the icon to open the overview. At the top is the number of agents working right now: every session in the middle of a turn, plus every agent still at work.
 
 Each session is one row, with a dot for each of its agents. The bar below it is its last hour: working, waiting for you, or idle. Click a row to see what you asked, what Claude said last and what each agent is doing.
 
@@ -47,9 +47,15 @@ The number next to the icon is how many sessions need you or, if none do, how ma
 
 **Notify me when a session needs me**, at the bottom, is off at first. Switch it on and macOS asks whether Claude Sessions may send notifications. You then get one each time a session starts waiting for you.
 
-**Still running in the background** lists sessions whose turn has ended while a command or an agent they started is still going. A forgotten preview server shows up here too, until it is stopped.
+A session whose turn has ended while a command or an agent it started is still going stays in the list as running in the background. A forgotten preview server shows up this way too, until it is stopped.
 
-A session you have opened but not answered stays under **Needs you** for 24 hours after its last activity.
+A session that has finished stays in the list for an hour. Those that finished since you last closed the overview are marked, and counted at the top.
+
+With 10 or more sessions, the quiet ones go behind a button such as **7 quiet sessions**: those running in the background, and those that finished before you last looked. Sessions that finished since you last looked stay visible.
+
+Until you click a row, the overview opens one for you if everything then still fits without scrolling: the first working session that has agents, or the first session when there are 3 or fewer. While you look, it stays on that row until that session starts or stops working.
+
+A session you have opened but not answered stays among those that need you for 24 hours after its last activity.
 
 To start it at login, add it in System Settings > General > Login Items.
 
