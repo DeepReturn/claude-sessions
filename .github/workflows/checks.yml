@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   scripts:
-    name: Menu logic and scripts
+    name: Logic, page and scripts
     if: github.ref != 'refs/heads/claude/overview-window' # TEMPORARY
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,7 +27,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # WebKit, because the app shows its page with it.
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps webkit
       - run: node --test session-menu-bar/test/*.test.js
+        env:
+          BROWSER: webkit
       - run: shellcheck install.sh session-menu-bar/build.sh session-menu-bar/test/app.sh
 
   panel:
