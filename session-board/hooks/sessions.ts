@@ -1,4 +1,4 @@
-import type { Agent, Group, Row } from '../types'
+import type { Agent, Group, Limits, Row } from '../types'
 
 const RECENT_MS = 60 * 60_000
 const QUIET_MS = 5 * 60_000
@@ -193,8 +193,54 @@ export const headlineOf = (rows: Row[]): { headline: string; summary: string } =
   return { headline: 'All quiet', summary: 'Nothing is running, and nothing needs you.' }
 }
 
+const LIMITS = [
+  { id: 'five_hour', title: 'Session limit' },
+  { id: 'seven_day', title: 'Weekly limit' },
+] as const
+const HIGH = 80
+
+/** The limits in the file that all sessions share. Whatever is wrong in it is left out. */
+export const parseLimits = (json: string): Limits => {
+  let all: unknown
+  try { all = JSON.parse(json) } catch { return {} }
+  const limits: Limits = {}
+  for (const { id } of LIMITS) {
+    const [one] = fieldsOf([(all as Fields | null)?.[id]])
+    if (one && typeof one.percent === 'number') {
+      limits[id] = { percent: Math.max(0, one.percent), resetsAt: numberOf(one.resetsAt), at: numberOf(one.at) }
+    }
+  }
+  return limits
+}
+
+/** What Claude Code tells after an answer. It leaves out a limit that it has no reading of. */
+export const withReadings = (
+  limits: Limits, readings: readonly { kind: string; percentUsed: number; resetsAt?: string }[], now: number,
+): Limits => {
+  const all = { ...limits }
+  for (const { kind, percentUsed, resetsAt } of readings) {
+    const limit = LIMITS.find(({ id }) => id === kind)
+    if (limit) all[limit.id] = { percent: percentUsed, resetsAt: Date.parse(resetsAt ?? '') || 0, at: now }
+  }
+  return all
+}
+
+/** Each known limit, ready to show. Once it was reset, only the next answer tells how much is used. */
+export const limitsOf = (limits: Limits, now: number) =>
+  LIMITS.flatMap(({ id, title }) => {
+    const one = limits[id]
+    if (!one) return []
+    const isOver = one.resetsAt > 0 && one.resetsAt <= now
+    const percent = isOver ? 0 : Math.round(one.percent)
+    const reset = one.resetsAt > 0 ? `resets in ${span(Math.max(60_000, one.resetsAt - now))}` : ''
+    return [{
+      id, title, width: Math.min(100, percent), isHigh: percent >= HIGH,
+      about: isOver ? 'was reset' : joined(`${percent}% used`, reset),
+    }]
+  })
+
 /** The overview as plain text, for a terminal. */
-export const asText = (rows: Row[], now: number) => {
+export const asText = (rows: Row[], limits: Limits, now: number) => {
   const line = (title: string, about: string[], more: string) => {
     const known = about.filter(Boolean).join(', ')
     return title + (known && ` (${known})`) + (more && `: ${more}`)
@@ -213,5 +259,6 @@ export const asText = (rows: Row[], now: number) => {
       ]
     })]
   })
-  return [headline, summary, ...groups].filter((one, i) => one !== '' || i > 1).join('\n')
+  const used = limitsOf(limits, now).map(one => `${one.title}: ${one.about}`)
+  return [headline, summary, ...groups, ...(used.length > 0 ? ['', ...used] : [])].filter((one, i) => one !== '' || i > 1).join('\n')
 }

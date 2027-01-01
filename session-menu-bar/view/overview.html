@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-a9xiPt3XVNRcREDVTTb0cOH9ZX3O8jBW3mwaDqMIGjo='; script-src 'sha256-uopJ3JnPqbRZI+mnNTd4hLbzeW5VHS1TKAdIUsHav2A='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-w6IIQeRLiXPvhv2JoBRRkn3BpPcefiswh3B/XGbCFdI='; script-src 'sha256-aEfM1Xp9XI5VpNzKzOFX+ahGpaGTfeJLmLGYEATjEtY='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
@@ -134,6 +134,16 @@
   #empty b { display: block; color: var(--ink); font-weight: 600 }
   #problem { padding: 2px 16px 8px; color: var(--need) }
 
+  /* How much of Claude's own limits is used. */
+  #limits { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; border-top: 1px solid var(--edge); padding: 7px 16px 9px; font-size: 12px }
+  #limits p { display: flex; justify-content: space-between }
+  #limits b { font-weight: 600 }
+  #limits .reset { margin-top: 2px; color: var(--soft); font-size: 11px }
+  .meter { height: 4px; margin-top: 3px; border-radius: 2px; background: var(--idle); overflow: hidden }
+  .meter i { display: block; height: 100%; border-radius: 2px; background: var(--soft) }
+  .high b { color: var(--need) }
+  .high .meter i { background: var(--need) }
+
   footer { border-top: 1px solid var(--edge); padding: 9px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px }
   label { display: flex; align-items: center; gap: 8px }
   input { accent-color: var(--live); flex: none }
@@ -159,6 +169,7 @@
     </ul>
   </div>
 </main>
+<div id="limits" role="group" aria-label="Your Claude limits" hidden></div>
 <footer>
   <label><input type="checkbox" id="notify"> Notify me when a session needs me</label>
   <button id="quit">Quit</button>
@@ -406,6 +417,29 @@ function renderHeader(sessions) {
   set(byId('axis'), 'hidden', !sessions.length)
 }
 
+// The limits that Claude Code told of last. Other use of Claude since then is not in them.
+const LIMITS = [['five_hour', 'Session limit'], ['seven_day', 'Weekly limit']], HIGH = 80
+const limitRows = new Map()
+function makeLimit({ title }) {
+  const parts = { used: el('b', 'num'), reset: el('div', 'reset num'), bar: el('i') }
+  return Object.assign(el('div', '', el('p', '', el('span', '', title), parts.used), el('div', 'meter', parts.bar), parts.reset), { parts })
+}
+function renderLimits(limits, now) {
+  const known = LIMITS.map(([key, title]) => ({ key, title, ...(limits || {})[key] })).filter(one => Number.isFinite(one.percent))
+  place(byId('limits'), keep(limitRows, known, makeLimit, (row, one) => {
+    const { used, reset, bar } = row.parts
+    // Once it was reset, only the next answer tells how much is used.
+    const isOver = one.resetsAt > 0 && one.resetsAt <= now, percent = Math.round(Math.max(0, one.percent))
+    const width = isOver ? '0%' : Math.min(100, percent) + '%'
+    put(used, isOver ? '' : percent + '% used')
+    put(reset, isOver ? 'was reset' : one.resetsAt > 0 ? 'resets in ' + (one.resetsAt - now < MIN ? '1 min' : duration(now, one.resetsAt)) : '')
+    if (bar.style.width !== width) bar.style.width = width
+    set(row, 'className', !isOver && percent >= HIGH ? 'high' : '')
+    set(row, 'title', one.at > 0 ? 'As of ' + duration(one.at, now, true) : '')
+  }))
+  set(byId('limits'), 'hidden', !known.length)
+}
+
 function render(data) {
   last = data
   const now = data.now || Date.now()
@@ -421,6 +455,7 @@ function render(data) {
     .filter(({ top, node }) => top + node.offsetHeight > list.getBoundingClientRect().top)
 
   renderHeader(sessions)
+  renderLimits(data.limits, now)
   put(byId('problem'), text(data.problem))
   set(byId('empty'), 'hidden', !!sessions.length)
   const isMany = sessions.length >= MANY

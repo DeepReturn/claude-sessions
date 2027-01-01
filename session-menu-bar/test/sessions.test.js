@@ -288,6 +288,20 @@ test('titles reach the page as plain text and cannot end the script they travel 
   assert.doesNotMatch(mac.script, /[<\u2028\u2029]/)
 })
 
+test('passes on the limits that the panel wrote, and keeps them while the file is being written', () => {
+  const mac = fakeMac(NOW)
+  const file = '/Users/x/Library/Application Support/Claude Sessions/limits.json'
+  mac.run()
+  assert.equal(mac.page.limits, null)
+  const limits = { five_hour: { percent: 42, resetsAt: NOW + 1000, at: NOW } }
+  mac.files[file] = { at: NOW / 1000, text: JSON.stringify(limits) }
+  mac.tick(5)
+  assert.deepEqual(mac.page.limits, limits)
+  mac.files[file].text = '{"five'
+  mac.tick(5)
+  assert.deepEqual(mac.page.limits, limits)
+})
+
 test('keeps the last list and says so when the sessions cannot be read', () => {
   const mac = fakeMac(NOW)
   mac.live(1, { status: 'waiting' })
