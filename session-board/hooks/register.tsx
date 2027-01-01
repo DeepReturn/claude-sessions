@@ -2,7 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agent, Board, Row } from '../types'
-import { agentTime, asText, detailOf, GROUPS, headlineOf, merge, parseSessions, rowTime, targetOf, workingAgents } from './sessions'
+import {
+  agentQuiet, agentTime, askOf, asText, detailOf, doingOf, GROUPS, headlineOf, merge, moreAgents, parseSessions,
+  rowQuiet, rowTime, saidOf, shownAgents, targetOf, workingAgents,
+} from './sessions'
 
 const PANE = 'session-board'
 const TITLE = 'Sessions'
@@ -14,7 +17,7 @@ const COLLECT_TIMEOUT_MS = 10_000
 
 const EMPTY: Board = { rows: [], readAt: 0, isPartial: false, problem: '' }
 const board = atom({ plugin: 'session-board', key: 'board' } as const, EMPTY, {
-  shape: 'board-2',
+  shape: 'board-3',
 })
 
 // The desktop app's own list: also has cloud sessions, failures and links.
@@ -112,30 +115,55 @@ export const register: Register = on => {
     const caption = (text: string) =>
       text !== '' && <Text dimColor size="caption" wrap="truncate-end">{text}</Text>
 
+    // A time, or the warning said instead of it.
+    const time = (text: string, warning: string) => (
+      <Box flexShrink={0}>
+        {warning !== ''
+          ? <Text color="warning" size="caption">{warning}</Text>
+          : <Text dimColor size="caption">{text}</Text>}
+      </Box>
+    )
+
+    // One line: the title, what it does as far as there is room, and the time at the right edge.
     const agentLine = (agent: Agent) => (
-      <Box flexDirection="column" paddingLeft={2}>
-        <Box justifyContent="space-between" gap={1}>
+      <Box justifyContent="space-between" gap={1} paddingLeft={2}>
+        <Box flexShrink={1} minWidth={0} gap={1}>
           <Box flexShrink={1} minWidth={0}>
             <Text wrap="truncate-end">{agent.title}</Text>
           </Box>
-          <Box flexShrink={0}>
-            <Text dimColor size="caption">{agentTime(agent, readAt)}</Text>
-          </Box>
+          {agent.trouble !== '' && (
+            <Box flexShrink={1} minWidth={0}>
+              <Text color="warning" size="caption" wrap="truncate-end">{agent.trouble}</Text>
+            </Box>
+          )}
+          {agent.trouble === '' && agent.doing !== '' && (
+            <Box flexShrink={1} minWidth={0}>{caption(agent.doing)}</Box>
+          )}
         </Box>
-        {caption([agent.type, agent.doing].filter(Boolean).join(' · '))}
+        {time(agentTime(agent, readAt), agentQuiet(agent, readAt))}
       </Box>
     )
 
     const session = (row: Row) => {
-      const working = workingAgents(row)
-      const done = row.agents.length - working.length
+      const { shown, more } = shownAgents(row, readAt)
+      const done = row.agents.length - workingAgents(row).length
+      const quiet = rowQuiet(row, readAt)
+      const about = [row.project, quiet === '' ? rowTime(row, readAt) : '', row.isFailed ? 'failed' : ''].filter(Boolean).join(' · ')
+      const ask = askOf(row)
+      const doing = doingOf(row)
+      const said = saidOf(row)
 
       return (
         <Box flexDirection="column">
           <Box justifyContent="space-between" alignItems="center" gap={1}>
             <Box flexDirection="column" flexShrink={1} minWidth={0}>
               <Text bold wrap="truncate-end">{row.title}</Text>
-              {caption([row.project, rowTime(row, readAt), row.isFailed ? 'failed' : ''].filter(Boolean).join(' · '))}
+              {quiet === '' ? caption(about) : (
+                <Box gap={1}>
+                  {about !== '' && <Box flexShrink={1} minWidth={0}>{caption(`${about} ·`)}</Box>}
+                  {time('', quiet)}
+                </Box>
+              )}
               {caption(detailOf(row))}
             </Box>
             {(row.link !== '' || row.app !== '') && (
@@ -146,11 +174,13 @@ export const register: Register = on => {
               />
             )}
           </Box>
-          {row.question !== '' && <Text>{row.question}</Text>}
-          {row.group === 'working' && row.doing !== '' && (
-            <Text color="claude" wrap="truncate-end">{row.doing}</Text>
+          {ask !== '' && <Text>{ask}</Text>}
+          {doing !== '' && (
+            <Text color={row.trouble !== '' ? 'warning' : 'claude'} wrap="truncate-end">{doing}</Text>
           )}
-          {working.map(agentLine)}
+          {said !== '' && <Text dimColor wrap="truncate-end">{said}</Text>}
+          {shown.map(agentLine)}
+          {more > 0 && <Box paddingLeft={2}>{caption(moreAgents(more))}</Box>}
           {done > 0 && (
             <Box paddingLeft={2}>{caption(`${done} ${done === 1 ? 'agent' : 'agents'} done`)}</Box>
           )}
