@@ -38,6 +38,10 @@ add_live idle "$NOW" "Update the docs" "sleep 120; :"
 add_live idle $((NOW - 3600000)) "Preview server" "bash -c ': shell-snapshots/made-up; sleep 120; :'; :"
 echo "{\"sessionId\": \"local_1\", \"title\": \"Choose a chart library\", \"cwd\": \"/x/dashboard\", \"lastActivityAt\": $NOW, \"standingAsk\": {}}" > "$SAVED/local_1.json"
 
+# What the panel writes about the limits.
+mkdir -p "$HOME/Library/Application Support/Claude Sessions"
+echo "{\"five_hour\": {\"percent\": 42, \"resetsAt\": $((NOW + 7230000)), \"at\": $NOW}}" > "$HOME/Library/Application Support/Claude Sessions/limits.json"
+
 # What the busy session and its agent did last. Their text is not plain ASCII on purpose.
 BUSY="$HOME/.claude/projects/-x-web-shop/cli-${PIDS[0]}"
 mkdir -p "$BUSY/subagents"
@@ -80,6 +84,8 @@ Still running in the background
 Preview server
 Finished in the last hour
 Update the docs
+Session limit
+42% used
 Notify me when a session needs me
 LINES
 sed -E '1s/ visible:.*//' "$CLAUDE_SESSIONS_DUMP" | grep -xF -f "$TEMP/expected.txt" > "$TEMP/got.txt" || true
