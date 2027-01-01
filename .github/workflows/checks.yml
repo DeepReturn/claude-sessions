@@ -61,4 +61,9 @@ jobs:
         os: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@v7
-      - run: bash session-menu-bar/test/app.sh
+      - run: bash session-menu-bar/test/app.sh overview.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: overview-${{ matrix.os }}
+          path: overview.png

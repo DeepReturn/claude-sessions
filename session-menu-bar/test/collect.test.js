@@ -304,7 +304,7 @@ test('does not read a transcript again until it has changed, and then only what 
   mac.tick(5)
   mac.tick(5)
   assert.deepEqual(mac.reads, [])
-  assert.equal(mac.commands.length, 3)
+  assert.equal(mac.commands.length, 4) // One of them for opening the overview.
 
   const size = Buffer.byteLength(mac.files[path].text)
   // The second line is half written at first.

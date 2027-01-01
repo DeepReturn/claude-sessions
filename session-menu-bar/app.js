@@ -1,46 +1,59 @@
-// Claude Sessions: a menu bar icon that shows the sessions collect.js finds. The only
-// thing it stores is whether notifications are on.
+// Claude Sessions: a menu bar icon that opens an overview of the sessions collect.js finds.
+// The overview is a web page, view/overview.html, which build.sh puts into the app. The
+// only thing the app stores is whether notifications are on.
+ObjC.import('WebKit')
+
 const CHECK_S = 5
 const NOTIFY = 'notifyWhenNeeded'
-
-function ago(ms) {
-  const min = Math.floor(ms / 60000)
-  if (min < 1) return 'now'
-  if (min < 60) return min + ' min'
-  return min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'
-}
-
-const GROUPS = [['needs', 'Needs you'], ['working', 'Working'],
-  ['background', 'Still running in the background'], ['finished', 'Finished in the last 10 min']]
+const WIDTH = 420
+const HEIGHT = 640
 
 ObjC.registerSubclass({
   name: 'ClaudeSessionsTarget',
-  protocols: ['NSMenuDelegate'],
   methods: {
-    'openSession:': {
-      types: ['void', ['id']],
-      implementation: item => {
-        const id = ObjC.unwrap(item.representedObject)
-        const url = id.startsWith('/') ? $.NSURL.fileURLWithPath(id)
-          : /^local_[\w-]+$/.test(id) ? $.NSURL.URLWithString('claude://claude.ai/epitaxy/' + id) : null
-        if (url) $.NSWorkspace.sharedWorkspace.openURL(url)
-      },
-    },
-    'toggleNotify:': {
+    'pressIcon:': {
       types: ['void', ['id']],
       implementation: _ => {
-        const isOn = !notifies()
-        $.NSUserDefaults.standardUserDefaults.setBoolForKey(isOn, NOTIFY)
-        // Sent right away, so macOS asks for permission now and not at the first question.
-        if (isOn) notify('Notifications are on', 'You hear from Claude Sessions when a session needs you.')
+        // The buttons and keys that are down now, as the current event can already be another one.
+        const isRight = (Number($.NSEvent.pressedMouseButtons) & 2) !== 0
+          || (Number($.NSEvent.modifierFlags) & $.NSEventModifierFlagControl) !== 0 || wasRight()
+        // Only once this press is over: the menu would take its end, and the icon the next press.
+        if (isRight) target.performSelectorWithObjectAfterDelay('showQuitMenu:', $(), 0)
+        else if (popover.isShown) popover.close
+        // The press that closes the popover also arrives here, and must not open it again.
+        else if (Date.now() - closedAt > 200) openOverview()
       },
     },
-    'quitApp:': { types: ['void', ['id']], implementation: _ => $.NSApplication.sharedApplication.terminate(null) },
-    'menuNeedsUpdate:': { types: ['void', ['id']], implementation: _ => refresh() },
+    'popoverWillClose:': { types: ['void', ['id']], implementation: _ => { closedAt = Date.now() } },
+    'showQuitMenu:': { types: ['void', ['id']], implementation: _ => showQuitMenu() },
+    'quitApp:': { types: ['void', ['id']], implementation: _ => quit() },
+    'userContentController:didReceiveScriptMessage:': {
+      types: ['void', ['id', 'id']],
+      implementation: (_, message) => receive(ObjC.deepUnwrap(message.body)),
+    },
+    // The page never leads anywhere else, so whatever loads after it is stopped.
+    'webView:didStartProvisionalNavigation:': { types: ['void', ['id', 'id']], implementation: _ => { if (isLoaded) web.stopLoading } },
+    'webView:didFinishNavigation:': {
+      types: ['void', ['id', 'id']],
+      implementation: _ => {
+        isLoaded = true
+        if (popover.isShown) draw()
+      },
+    },
+    // macOS may end the page's process to free memory.
+    'webViewWebContentProcessDidTerminate:': { types: ['void', ['id']], implementation: _ => loadPage() },
   },
 })
 
-let target, item, menu
+// Cocoa alone doesn't keep these alive, so they stay here for as long as the app runs.
+let target, item, quitMenu, popover, web
+// An object that is left out must be $(), as null arrives as an object of its own. But a
+// callback must be a function, or the app crashes once it is called.
+const ignore = () => {}
+let isLoaded = false
+let closedAt = 0
+let rows = []
+let problem = ''
 let known // The sessions that needed you at the last look; unset before the first.
 
 const notifies = () => !!$.NSUserDefaults.standardUserDefaults.boolForKey(NOTIFY)
@@ -56,32 +69,54 @@ function notifyNew(needing) {
   else notify(added.length + ' Claude sessions need you', added.map(row => row.title).join(', '))
 }
 
-function addItem(title, action, id, isOn) {
-  const one = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(title, action || null, '')
-  if (action) one.target = target
-  if (id) one.representedObject = $(id)
-  if (isOn) one.state = 1
-  menu.addItem(one)
+// A quick right click can be over before its action arrives.
+function wasRight() {
+  const event = $.NSApplication.sharedApplication.currentEvent
+  if (event.isNil()) return false
+  return [$.NSEventTypeRightMouseDown, $.NSEventTypeRightMouseUp].includes(Number(event.type))
+    || (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0
 }
 
-function refresh() {
-  const now = Date.now()
-  const rows = collect(now)
-  menu.removeAllItems
-  for (const [group, title] of GROUPS) {
-    const mine = rows.filter(row => row.group === group)
-    if (!mine.length) continue
-    menu.addItem($.NSMenuItem.sectionHeaderWithTitle(title))
-    for (const row of mine) {
-      const name = row.title.length > 50 ? row.title.slice(0, 49) + '…' : row.title
-      addItem(name + '  (' + row.project + ', ' + ago(now - row.at) + ')', row.opens ? 'openSession:' : null, row.opens)
-    }
-  }
-  if (!rows.length) addItem('Nothing running, and nothing needs you')
-  menu.addItem($.NSMenuItem.separatorItem)
-  addItem('Notify me when a session needs me', 'toggleNotify:', null, notifies())
-  addItem('Quit Claude Sessions', 'quitApp:')
+// An icon that has a menu shows it at every click, so it has one only for this click.
+function showQuitMenu() {
+  popover.close
+  item.menu = quitMenu
+  item.button.performClick($())
+  item.menu = $()
+}
 
+const quit = () => $.NSApplication.sharedApplication.terminate(null)
+
+// What the page asks for. It shows text that isn't ours, so only what is listed is opened.
+function receive(message) {
+  const { name, value } = message || {}
+  if (name === 'open' && rows.some(row => row.opens === value)) openSession(value)
+  if (name === 'notify') switchNotify(!!value)
+  if (name === 'close') popover.close
+  if (name === 'quit') quit()
+}
+
+function openSession(id) {
+  const url = id.startsWith('/') ? $.NSURL.fileURLWithPath(id)
+    : /^local_[\w-]+$/.test(id) ? $.NSURL.URLWithString('claude://claude.ai/epitaxy/' + id) : null
+  if (!url) return
+  popover.close
+  $.NSWorkspace.sharedWorkspace.openURL(url)
+}
+
+function switchNotify(isOn) {
+  $.NSUserDefaults.standardUserDefaults.setBoolForKey(isOn, NOTIFY)
+  // Sent right away, so macOS asks for permission now and not at the first question.
+  if (isOn) notify('Notifications are on', 'You hear from Claude Sessions when a session needs you.')
+}
+
+function look() {
+  try {
+    rows = collect(Date.now())
+    problem = ''
+  } catch (_) {
+    problem = 'The session files could not be read, so this list may be out of date. Claude Sessions may need an update.'
+  }
   const needing = rows.filter(row => row.group === 'needs')
   notifyNew(needing)
   const needs = needing.length
@@ -93,27 +128,92 @@ function refresh() {
   item.button.toolTip = needs + ' need you, ' + working + ' running'
 }
 
+function draw() {
+  // The data becomes part of a script, so nothing in it may end the script.
+  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, sessions: rows })
+    .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
+  web.evaluateJavaScriptCompletionHandler('render(' + data + ')', ignore)
+}
+
+function openOverview() {
+  look()
+  if (isLoaded) draw()
+  // Without this it would take the look of the menu bar, which can be dark in light mode.
+  popover.appearance = $.NSApplication.sharedApplication.effectiveAppearance
+  popover.showRelativeToRectOfViewPreferredEdge(item.button.bounds, item.button, $.NSMinYEdge)
+  // An app without a Dock icon gets no key presses until it is made active.
+  $.NSApplication.sharedApplication.activateIgnoringOtherApps(true)
+  web.window.makeKeyWindow
+  web.window.makeFirstResponder(web)
+}
+
+function pagePath() { return $.NSBundle.mainBundle.pathForResourceOfType('overview', 'html') }
+
+function loadPage() {
+  isLoaded = false
+  web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), $())
+}
+
+const ON_ESCAPE = `addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.defaultPrevented) webkit.messageHandlers.app.postMessage({ name: 'close' })
+})`
+
+function makeOverview() {
+  const config = $.WKWebViewConfiguration.alloc.init
+  config.websiteDataStore = $.WKWebsiteDataStore.nonPersistentDataStore
+  config.preferences.tabFocusesLinks = true // Without it, Tab skips buttons.
+  config.userContentController.addScriptMessageHandlerName(target, 'app')
+  config.userContentController.addUserScript(
+    $.WKUserScript.alloc.initWithSourceInjectionTimeForMainFrameOnly(ON_ESCAPE, $.WKUserScriptInjectionTimeAtDocumentStart, true))
+  web = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, WIDTH, HEIGHT), config)
+  web.navigationDelegate = target
+  const controller = $.NSViewController.alloc.init
+  controller.view = web
+  popover = $.NSPopover.alloc.init
+  popover.contentViewController = controller
+  popover.contentSize = $.NSMakeSize(WIDTH, HEIGHT)
+  popover.behavior = $.NSPopoverBehaviorTransient
+  popover.delegate = target
+  loadPage()
+}
+
 function run() {
   if (item) return
   target = $.ClaudeSessionsTarget.alloc.init
-  menu = $.NSMenu.alloc.init
-  menu.autoenablesItems = true
-  menu.delegate = target
+  quitMenu = $.NSMenu.alloc.init
+  quitMenu.addItemWithTitleActionKeyEquivalent('Quit Claude Sessions', 'quitApp:', '').target = target
   item = $.NSStatusBar.systemStatusBar.statusItemWithLength($.NSVariableStatusItemLength)
-  item.menu = menu
-  refresh()
-  const dump = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CLAUDE_SESSIONS_DUMP'))
-  if (dump) {
-    const lines = ['icon: ' + !item.button.image.isNil() + ' title:' + ObjC.unwrap(item.button.title) + ' visible: ' + item.isVisible]
-    for (let i = 0; i < menu.numberOfItems; i++) lines.push(ObjC.unwrap(menu.itemAtIndex(i).title))
-    $(lines.join('\n')).writeToFileAtomicallyEncodingError(dump, true, $.NSUTF8StringEncoding, null)
-  }
+  item.button.target = target
+  item.button.action = 'pressIcon:'
+  item.button.sendActionOn($.NSEventMaskLeftMouseDown | $.NSEventMaskRightMouseDown)
+  makeOverview()
+  look()
 }
 
-// Clicking the app again (Dock, Desktop, Spotlight) opens the list.
-function reopen() { if (item) item.button.performClick(null) }
+// For test/app.sh: writes what the app shows to the file, and a picture of it next to it.
+let dumpTo = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('CLAUDE_SESSIONS_DUMP'))
+function dump(path) {
+  openOverview()
+  web.takeSnapshotWithConfigurationCompletionHandler($(), image => {
+    $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
+      .representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(path + '.png', true)
+    web.evaluateJavaScriptCompletionHandler('document.body.innerText', text => {
+      const icon = 'icon: ' + !item.button.image.isNil() + ' title:' + ObjC.unwrap(item.button.title) + ' visible: ' + item.isVisible
+      $(icon + '\n' + ObjC.unwrap(text) + '\n').writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null)
+    })
+  })
+}
+
+// Clicking the app again (Dock, Desktop, Spotlight) opens the overview.
+function reopen() { if (item && !popover.isShown) openOverview() }
 
 function idle() {
-  if (item) refresh()
+  if (!item) return CHECK_S
+  look()
+  if (popover.isShown && isLoaded) draw()
+  if (dumpTo && isLoaded) {
+    dump(dumpTo)
+    dumpTo = ''
+  }
   return CHECK_S
 }
