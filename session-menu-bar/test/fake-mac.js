@@ -50,7 +50,10 @@ function fakeMac(now) {
 
   const web = {
     window: { makeFirstResponder() {} },
-    loadHTMLStringBaseURL: html => { mac.loaded = ObjC.unwrap(html) },
+    loadHTMLStringBaseURL: html => {
+      mac.loaded = ObjC.unwrap(html)
+      return mac.navigation = some({ isEqual: one => one === mac.navigation })
+    },
     evaluateJavaScriptCompletionHandler: script => {
       mac.script = script
       vm.runInNewContext(script, { render: data => { mac.page = JSON.parse(JSON.stringify(data)) } })
@@ -159,7 +162,7 @@ function fakeMac(now) {
     run: () => {
       mac.files['/App/overview.html'] = { text: mac.pageText, at: 0 }
       context.run()
-      call('webView:didFinishNavigation:')
+      call('webView:didFinishNavigation:', web, mac.navigation)
       mac.press()
     },
     press: event => {
