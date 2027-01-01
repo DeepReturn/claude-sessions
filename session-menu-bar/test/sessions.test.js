@@ -26,7 +26,7 @@ test('groups sessions by need, newest first, and counts those that need you', ()
   assert.deepEqual(listed(mac), [
     'Needs you', 'Session 3  (shop, 2 h)',
     'Working', 'Session 2  (shop, now)', 'Session 1  (shop, 3 min)',
-    'Finished in the last 10 min', 'Session 4  (shop, 9 min)',
+    'Finished in the last hour', 'Session 4  (shop, 9 min)',
   ])
   assert.equal(mac.button.title, ' 1')
   assert.equal(mac.button.image.name, 'bell.badge.fill')
@@ -182,7 +182,7 @@ test('does not notify about a question that was just answered', () => {
   mac.live(1, { status: 'idle', hostSessionId: 'local_1' })
   mac.tick(4)
   assert.deepEqual(mac.notifications, [])
-  assert.deepEqual(listed(mac).slice(0, 1), ['Finished in the last 10 min'])
+  assert.deepEqual(listed(mac).slice(0, 1), ['Finished in the last hour'])
 })
 
 test('the icon opens and closes the overview, and it is drawn only while it shows', () => {

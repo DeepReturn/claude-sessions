@@ -182,7 +182,7 @@ view('what needs you comes first: the one that holds the most agents, then the o
     session('holds 2', { group: 'needs', at: NOW, agents: [agent('a'), agent('b')] }),
   ])
   assert.deepEqual(await page.locator('.toggle').allTextContents(), ['holds 2', 'holds 1', 'waits 30', 'waits 3', 'young', 'old', 'background', 'finished'].map(key => 'Title ' + key))
-  assert.deepEqual(await page.locator('section > h2').allTextContents(), ['Needs you', 'Working', 'Still running in the background', 'Finished in the last 10 min'])
+  assert.deepEqual(await page.locator('section > h2').allTextContents(), ['Needs you', 'Working', 'Still running in the background', 'Finished in the last hour'])
   assert.ok(await page.locator('section > h2').first().evaluate(one => one.offsetWidth <= 1 && one.offsetHeight <= 1), 'the headings are for screen readers alone')
 })
 
