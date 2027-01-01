@@ -300,7 +300,7 @@ test('does not read a transcript again until it has changed, and then only what 
   const path = mac.transcript('cli-1', [prompt('Go'), use('Read', { file_path: 'a.ts' })])
   const ofAgent = mac.transcript('cli-1', [use('Read', { file_path: 'b.ts' })], { agent: 'a1' })
   mac.run()
-  assert.deepEqual(mac.reads.splice(0).map(one => one.path), [path, ofAgent])
+  assert.deepEqual(mac.reads.splice(0).map(one => one.path), [ofAgent, path])
   mac.tick(5)
   mac.tick(5)
   assert.deepEqual(mac.reads, [])
@@ -375,4 +375,42 @@ test('looks with one shell command, however many sessions and agents there are',
   mac.collect()
   assert.equal(mac.commands.length, 1)
   assert.doesNotMatch(mac.commands[0], /touch/)
+})
+
+test('finds far back in a long transcript that an agent was stopped', () => {
+  const told = { type: 'queue-operation', timestamp: time(5 * MIN), content: '<task-notification>\n<task-id>a1</task-id>\n<status>killed</status>\n</task-notification>' }
+  const filler = Array.from({ length: 40 }, () => result('none', { block: { content: 'x'.repeat(10_000) }, row: { timestamp: time(3 * MIN) } }))
+  const rows = [use('Agent', {}, { ago: 9 * MIN }), told, ...filler, prompt('Go on', { timestamp: time(2 * MIN) }), use('Read', {}, { ago: MIN })]
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy' })
+  const main = mac.transcript('cli-1', rows)
+  mac.transcript('cli-1', [use('Bash', {}, { ago: 6 * MIN })], { agent: 'a1', at: NOW - 6 * MIN })
+  assert.deepEqual(mac.collect()[0].agents.map(agent => agent.isWorking), [false])
+  const reads = mac.reads.filter(read => read.path === main).length
+  mac.collect()
+  assert.equal(mac.reads.filter(read => read.path === main).length, reads)
+})
+
+test('a command that an agent waits for does not change since when a session works in the background', () => {
+  const ended = NOW - 30 * MIN
+  const at = ps => one({ status: 'idle', statusUpdatedAt: ended }, [text('Started it')], mac => {
+    mac.transcript('cli-1', [use('Bash')], { agent: 'a1' })
+    mac.ps = ps
+  }).at
+  assert.equal(at(''), ended)
+  assert.equal(at('C 1 00:10'), ended)
+})
+
+test('of tools that were called together, asks about the one that changes something', () => {
+  const [a, b] = [use('Read', { file_path: 'a.ts' }), use('Bash', { description: 'Delete all' })]
+  b.message.id = a.message.id
+  assert.equal(one({ status: 'waiting' }, [a, b]).question, 'Wants to delete all')
+})
+
+test('leaves out a crashed session whose process number another program has now', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', startedAt: NOW - 60 * MIN })
+  mac.live(2, { status: 'busy', startedAt: NOW - 60 * MIN })
+  mac.ps = 'P 1 0 05:00\rP 2 0 01:00:10'
+  assert.deepEqual(mac.collect().map(session => session.key), ['2.json'])
 })
