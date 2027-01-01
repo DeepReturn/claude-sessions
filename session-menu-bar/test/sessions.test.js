@@ -5,19 +5,12 @@ const { fakeMac, LIVE, SAVED } = require('./fake-mac')
 const NOW = Date.parse('2026-12-31T10:00:00Z')
 const MIN = 60_000
 const HOUR = 60 * MIN
-const FOOTER = ['-', 'Notify me when a session needs me', 'Quit Claude Sessions']
-const SWITCH = 'Notify me'
+const listed = mac => mac.titles()
 
-// What is listed, without the three lines that are always there.
-const listed = mac => {
-  assert.deepEqual(mac.titles().slice(-3), FOOTER)
-  return mac.titles().slice(0, -3)
-}
-
-test('says so when there is nothing to show', () => {
+test('shows nothing when there is nothing to show', () => {
   const mac = fakeMac(NOW)
   mac.run()
-  assert.deepEqual(listed(mac), ['Nothing running, and nothing needs you'])
+  assert.deepEqual(listed(mac), [])
   assert.equal(mac.button.title, '')
   assert.equal(mac.button.image.name, 'terminal')
 })
@@ -47,15 +40,15 @@ test('leaves out a session whose process has ended, and files it cannot read', (
   mac.files[`${LIVE}/2.json`] = { text: '{"pid": 2, ', at: 0 }
   mac.files[`${SAVED}/local_x.json`] = { text: '', at: 0 }
   mac.run()
-  assert.deepEqual(listed(mac), ['Nothing running, and nothing needs you'])
+  assert.deepEqual(listed(mac), [])
 })
 
-test('uses the title from the desktop app, the name of the repository, and shortens long titles', () => {
+test('uses the title from the desktop app, and the name of the repository', () => {
   const mac = fakeMac(NOW)
-  mac.save('local_1', { title: 'x'.repeat(60) })
+  mac.save('local_1', { title: 'From the app' })
   mac.live(1, { status: 'busy', hostSessionId: 'local_1', cwd: '/Users/x/projects/shop/.claude/worktrees/w1' })
   mac.run()
-  assert.deepEqual(listed(mac), ['Working', 'x'.repeat(49) + '…  (shop, now)'])
+  assert.deepEqual(listed(mac), ['Working', 'From the app  (shop, now)'])
 })
 
 test('keeps an open question until it is answered, archived, or a day old and seen', () => {
@@ -143,10 +136,10 @@ test('notifies only when switched on, and once for each time a session needs you
   mac.tick(5)
   assert.deepEqual(mac.notifications, [])
 
-  mac.click(SWITCH)
+  mac.send('notify', true)
   assert.deepEqual(mac.notifications.splice(0), ['Notifications are on: You hear from Claude Sessions when a session needs you.'])
   mac.tick(5)
-  assert.equal(mac.menu.find(one => one.title.startsWith(SWITCH)).state, 1)
+  assert.equal(mac.page.notifies, true)
   assert.deepEqual(mac.notifications, [])
 
   mac.live(3, { status: 'waiting' })
@@ -161,7 +154,7 @@ test('notifies only when switched on, and once for each time a session needs you
   mac.tick(5)
   assert.deepEqual(mac.notifications.splice(0), ['2 Claude sessions need you: Session 3, Session 4'])
 
-  mac.click(SWITCH)
+  mac.send('notify', false)
   mac.live(5, { status: 'waiting' })
   mac.tick(5)
   assert.deepEqual(mac.notifications, [])
@@ -192,9 +185,100 @@ test('does not notify about a question that was just answered', () => {
   assert.deepEqual(listed(mac).slice(0, 1), ['Finished in the last 10 min'])
 })
 
-test('quits from the menu', () => {
+test('the icon opens and closes the overview, and it is drawn only while it shows', () => {
   const mac = fakeMac(NOW)
   mac.run()
-  mac.click('Quit')
+  assert.equal(mac.loaded, mac.pageText)
+  assert.equal(mac.popover.isShown, true)
+  mac.press()
+  assert.equal(mac.popover.isShown, false)
+  mac.live(1, { status: 'busy' })
+  mac.tick(5)
+  assert.deepEqual(listed(mac), [])
+  assert.equal(mac.button.title, ' 1')
+  mac.press()
+  assert.deepEqual(listed(mac), ['Working', 'Session 1  (shop, now)'])
+})
+
+test('a press that closes the overview does not open it again', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  mac.popover.close // macOS closes it first, and then passes the press on.
+  mac.press()
+  assert.equal(mac.popover.isShown, false)
+  mac.now += 1000
+  mac.press()
+  assert.equal(mac.popover.isShown, true)
+})
+
+test('a right click or a click with Control offers Quit instead', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  mac.send('close')
+  mac.now += 1000
+  mac.press({ type: 3 })
+  mac.press({ modifierFlags: 1 << 18 })
+  assert.equal(mac.menusShown, 2)
+  assert.equal(mac.popover.isShown, false)
+  mac.call('quitApp:')
+  assert.equal(mac.isQuit, true)
+})
+
+test('opens only what is listed, and closes the overview when it does', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', hostSessionId: 'local_1' })
+  mac.live(2, { status: 'busy' })
+  mac.run()
+  for (const value of ['/Applications/Other.app', 'local_2', 'https://example.com', '', null, undefined, { a: 1 }]) mac.send('open', value)
+  mac.send('other', 'local_1')
+  mac.call('userContentController:didReceiveScriptMessage:', null, { body: 'text' })
+  assert.deepEqual(mac.opened, [])
+  assert.equal(mac.popover.isShown, true)
+  mac.send('open', 'local_1')
+  assert.deepEqual(mac.opened, ['claude://claude.ai/epitaxy/local_1'])
+  assert.equal(mac.popover.isShown, false)
+})
+
+test('titles reach the page unchanged and cannot end the script they travel in', () => {
+  const title = `</script><!-- "'\\ \u2028\u2029 \${x} é 🙂`
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'busy', name: title })
+  mac.run()
+  assert.equal(mac.page.sessions[0].title, title)
+  assert.doesNotMatch(mac.script, /[<\u2028\u2029]/)
+})
+
+test('keeps the last list and says so when the sessions cannot be read', () => {
+  const mac = fakeMac(NOW)
+  mac.live(1, { status: 'waiting' })
+  mac.run()
+  assert.equal(mac.page.problem, '')
+  const { running } = mac
+  mac.running = null
+  mac.tick(5)
+  assert.match(mac.page.problem, /could not be read/)
+  assert.deepEqual(listed(mac), ['Needs you', 'Session 1  (shop, now)'])
+  mac.running = running
+  mac.tick(5)
+  assert.equal(mac.page.problem, '')
+})
+
+test('the page leads nowhere, and loads again when macOS ended its process', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  mac.call('webView:didStartProvisionalNavigation:')
+  assert.equal(mac.isStopped, true)
+  mac.isStopped = false
+  mac.loaded = ''
+  mac.call('webViewWebContentProcessDidTerminate:')
+  mac.call('webView:didStartProvisionalNavigation:')
+  assert.equal(mac.isStopped, false)
+  assert.equal(mac.loaded, mac.pageText)
+})
+
+test('quits from the page', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  mac.send('quit')
   assert.equal(mac.isQuit, true)
 })
