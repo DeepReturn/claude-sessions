@@ -263,9 +263,11 @@ function readSaved(now, isDue) {
       if (saved[path] && saved[path].fileAt === at) continue
       const d = readJson(path)
       if (!d) continue
+      // A click opens this id, so it is only ever that of a desktop session.
+      const id = /^local_[\w-]+$/.test(d.sessionId) ? d.sessionId : ''
       saved[path] = {
-        fileAt: at, id: d.sessionId, title: d.title, cwd: d.originCwd || d.cwd || '', at: d.lastActivityAt || 0,
-        isAsking: !!d.standingAsk && !d.isArchived,
+        fileAt: at, id, title: line(d.title, 200), cwd: d.originCwd || d.cwd || '', at: d.lastActivityAt || 0,
+        isAsking: !!id && !!d.standingAsk && !d.isArchived,
         isSeen: (d.lastFocusedAt || 0) >= (d.lastActivityAt || 0),
         question: line((d.standingAsk || {}).question, 300),
       }
@@ -274,7 +276,7 @@ function readSaved(now, isDue) {
   for (const path of Object.keys(saved)) if (!seen[path]) delete saved[path]
 }
 
-const projectOf = cwd => String(cwd).split('/.claude/worktrees/')[0].split('/').filter(Boolean).pop() || ''
+const projectOf = cwd => line(String(cwd).split('/.claude/worktrees/')[0].split('/').filter(Boolean).pop())
 
 // ps prints a running time as [[days-]hours:]minutes:seconds.
 function elapsedMs(text) {
@@ -400,7 +402,7 @@ function collect(now) {
     const opens = id || appOf(d.pid, parents)
     rows[id || name] = {
       ...BLANK, ...details,
-      key: id || name, opens, title: (byId[id] && byId[id].title) || d.name || 'Untitled session',
+      key: id || name, opens, title: (id && byId[id] && byId[id].title) || line(d.name, 200) || 'Untitled session',
       project: projectOf(d.cwd || ''), at, group,
       where: id ? 'Claude app' : opens.split('/').pop().replace(/\.app$/, ''),
       question: group === 'needs' ? questionOf(main, working.length > 0) : '',

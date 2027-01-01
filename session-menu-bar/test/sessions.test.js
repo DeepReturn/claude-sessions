@@ -279,12 +279,12 @@ test('opens only what is listed, and closes the overview when it does', () => {
   assert.equal(mac.popover.isShown, false)
 })
 
-test('titles reach the page unchanged and cannot end the script they travel in', () => {
+test('titles reach the page as plain text and cannot end the script they travel in', () => {
   const title = `</script><!-- "'\\ \u2028\u2029 \${x} é 🙂`
   const mac = fakeMac(NOW)
   mac.live(1, { status: 'busy', name: title })
   mac.run()
-  assert.equal(mac.page.sessions[0].title, title)
+  assert.equal(mac.page.sessions[0].title, title.replace(/\s+/g, ' '))
   assert.doesNotMatch(mac.script, /[<\u2028\u2029]/)
 })
 

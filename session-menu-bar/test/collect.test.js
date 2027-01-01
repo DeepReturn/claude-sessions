@@ -349,6 +349,22 @@ test('a transcript that was replaced by another, larger file is read from its st
   assert.deepEqual(mac.reads.at(-1), { path, from: 0, length: Buffer.byteLength(mac.files[path].text) })
 })
 
+test('a saved file opens only a desktop session, and its texts are made plain', () => {
+  const mac = fakeMac(NOW)
+  const ask = { standingAsk: { question: 'Well?' } }
+  mac.save('local_a', { ...ask, sessionId: '/Applications/Other.app' })
+  mac.save('local_b', { ...ask, sessionId: 5 })
+  mac.save('local_c', { ...ask, title: 'Good\u202e title\n' + 'x'.repeat(5000), cwd: '/Users/x/my\u202eshop' })
+  mac.live(1, { status: 'busy', name: 'In a\u202e terminal' })
+  const rows = mac.collect()
+  assert.deepEqual(rows.map(row => row.opens).filter(Boolean), ['local_c'])
+  const asking = rows.find(row => row.key === 'local_c')
+  assert.match(asking.title, /^Good title x+…$/)
+  assert.equal(asking.title.length, 200)
+  assert.equal(asking.project, 'my shop')
+  assert.deepEqual(rows.filter(row => row.key !== 'local_c').map(row => row.title), ['In a terminal'])
+})
+
 test('odd, broken and unreadable files hide neither their session nor the others', () => {
   const mac = fakeMac(NOW)
   const odd = [
