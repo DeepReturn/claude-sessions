@@ -456,6 +456,12 @@ test('shows the start of what Claude last said, as plain text, once it does not 
   assert.equal(cut.length, 200)
   assert.match(cut, /^(word )+word…$/)
   assert.equal([...said('\u{1F600}'.repeat(400))].length, 200)
+  // The answer to the last prompt does not pass for one to the next.
+  const then = (words, row) => one(idle, [prompt('Go'), text('Done'), prompt(words, row)]).said
+  assert.equal(then('And now the tests'), '')
+  assert.equal(then('[Request interrupted by user]'), 'Done')
+  assert.equal(then('<command-name>/model</command-name>'), 'Done')
+  assert.equal(then('An agent finished', { origin: { kind: 'task-notification' } }), 'Done')
 })
 
 // Puts the call of a tool before each result, as in a real transcript.
@@ -483,6 +489,12 @@ test('says that the last steps failed, from three in a row', () => {
   assert.equal(trouble([failed(), failed(), failed('none', { row: { toolUseResult: 'Error: no such file' } })]), 'The last 3 steps failed')
   assert.equal(trouble([{ ...failed(), isSidechain: true }, failed(), failed()]), '')
   assert.equal(one({}).trouble, '')
+  // A new turn starts without the failures of the last one, whoever began it.
+  const three = [failed(), failed(), failed()]
+  const after = (words, row) => one({}, [...steps(three), prompt(words, row)]).trouble
+  assert.equal(after('Try again'), '')
+  assert.equal(after('An agent finished', { origin: { kind: 'task-notification' } }), '')
+  assert.equal(after('<command-name>/model</command-name>'), 'The last 3 steps failed')
 })
 
 test('shows what an agent said at its end, and that its last steps failed', () => {
