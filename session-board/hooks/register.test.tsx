@@ -99,9 +99,9 @@ test('lists by need, hides old idle ones, and opens a session', async ($, on) =>
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts).toEqual([
     '1 agent working', 'in 1 session · 1 needs you',
-    'Needs you (1)', 'Title ask', 'ask-repo · 2 d', 'Waiting for your reply',
-    'Working (1)', 'Title busy', 'busy-repo · now',
-    'Finished in the last hour (1)', 'Title done', 'done-repo · 59 min',
+    'Needs you (1)', 'Title ask', 'ask-repo · 2 days ago', 'Waiting for your reply',
+    'Working (1)', 'Title busy', 'busy-repo · just started',
+    'Finished in the last hour (1)', 'Title done', 'done-repo · 59 min ago',
   ])
   await ui.press({ key: 'ask' })
   expect(opened).toEqual([['open', 'claude://claude.ai/epitaxy/ask']])
@@ -156,7 +156,7 @@ test('marks a failed session, and opens nothing but Claude links', async ($, on)
 
   await $.command.run(COMMAND)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /a-repo · 1 min · failed/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /a-repo · 1 min ago · failed/ })).toBeDefined()
   await ui.press({ key: 'a' })
   expect(opened).toEqual([])
   expect(toasts.length).toBe(1)
@@ -195,10 +195,10 @@ test('adds what the Mac knows to the listed sessions, and the sessions the list 
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts).toEqual([
     '1 agent working', 'in 1 session · 1 needs you',
-    'Needs you (1)', 'Collected 812.json', 'web-shop · now', 'Terminal', 'Keep old [2J links?',
+    'Needs you (1)', 'Collected 812.json', 'web-shop · just now', 'Terminal', 'Keep old [2J links?',
     'Working (1)', 'Title local_a', 'local_a-repo · 34 min', 'csv-export · Opus 5.6', 'Waiting for its agents',
     'Still running in the background (1)', 'Title local_b', 'local_b-repo · 48 min',
-    'Finished in the last hour (1)', 'Collected tmux.json', 'web-shop · now',
+    'Finished in the last hour (1)', 'Collected tmux.json', 'web-shop · just now',
   ])
   expect(seen.collects.length).toBe(1)
   expect(seen.collects[0]).toMatch(/^osascript -l JavaScript \/.*\/collect\.js$/)
@@ -244,7 +244,7 @@ test('shows the list alone when osascript is missing, without an error', async (
   await $.command.run(COMMAND)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
-  expect(texts).toEqual(['1 session needs you', 'Needs you (1)', 'Title a', 'a-repo · 2 min', 'Waiting for your reply'])
+  expect(texts).toEqual(['1 session needs you', 'Needs you (1)', 'Title a', 'a-repo · 2 min ago', 'Waiting for your reply'])
   await ui.unmount()
 })
 
@@ -257,7 +257,7 @@ test('shows the collected sessions when the list fails', async ($, on) => {
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts).toEqual([
     '1 agent working', 'in 1 session', "Cloud sessions can't be read right now.",
-    'Working (1)', 'Collected local_a', 'web-shop · now',
+    'Working (1)', 'Collected local_a', 'web-shop · just started',
   ])
   await ui.press({ key: 'local_a' })
   expect(opened).toEqual([['open', 'claude://claude.ai/epitaxy/local_a']])
@@ -331,7 +331,7 @@ test('answers with the overview as text in a terminal', async ($, on) => {
     'in 1 session · 1 needs you',
     '',
     'Needs you',
-    '- Fix login (web-shop, 2 min): Keep old links?',
+    '- Fix login (web-shop, 2 min ago): Keep old links?',
     '',
     'Working',
     '- Add export (web-shop, 34 min): Running the tests',
@@ -367,12 +367,12 @@ test('puts first who holds the most agents up, then who waits longest', async ($
 
   const answer = await $.command.run(COMMAND)
   expect((answer.text ?? '').split('\n').filter(line => line.startsWith('- '))).toEqual([
-    '- Holds two (web-shop, 2 min): Waiting for your reply',
-    '- Holds one (web-shop, 30 min): Waiting for your reply',
-    '- Long (web-shop, 50 min): Waiting for your reply',
-    '- Title listed (listed-repo, 20 min): Waiting for your reply',
-    '- Short (web-shop, 10 min): Ship it?',
-    '- Late (web-shop, now)',
+    '- Holds two (web-shop, 2 min ago): Waiting for your reply',
+    '- Holds one (web-shop, 30 min ago): Waiting for your reply',
+    '- Long (web-shop, 50 min ago): Waiting for your reply',
+    '- Title listed (listed-repo, 20 min ago): Waiting for your reply',
+    '- Short (web-shop, 10 min ago): Ship it?',
+    '- Late (web-shop, just started)',
     '- Busy (web-shop, 40 min)',
   ])
 
@@ -401,10 +401,10 @@ test('says in the warning color what goes wrong, in place of what it does', asyn
   const all = await shown(ui)
   expect(all.slice(all.findIndex(([text]) => text === 'Working (2)'))).toEqual([
     ['Working (2)', 'claude'],
-    ['Collected local_a', ''], ['web-shop · now', ''], ['The last 3 steps failed [2J', 'warning'],
+    ['Collected local_a', ''], ['web-shop · just started', ''], ['The last 3 steps failed [2J', 'warning'],
     ['Build the button', ''], ['The last 3 steps failed', 'warning'], ['6 min', ''],
     ['Write tests', ''], ['Editing export.ts', ''], ['4 min', ''],
-    ['Collected local_b', ''], ['web-shop · now', ''], ['Editing csv.ts', 'claude'],
+    ['Collected local_b', ''], ['web-shop · just started', ''], ['Editing csv.ts', 'claude'],
   ])
   await ui.unmount()
 })
@@ -459,8 +459,8 @@ test('shows five agents of many, a warned one among them, and counts the rest', 
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts.slice(0, 2)).toEqual(['14 agents working', 'in 2 sessions'])
   expect(texts.filter(text => /^Agent \d$|more agent|done$/.test(text))).toEqual([
-    'Agent 7', 'Agent 1', 'Agent 2', 'Agent 3', 'Agent 4', '2 more agents', '2 agents done',
-    'Agent 1', 'Agent 2', 'Agent 3', 'Agent 4', 'Agent 5',
+    'Agent 7', 'Agent 6', 'Agent 5', 'Agent 4', 'Agent 3', '2 more agents', '2 agents done',
+    'Agent 5', 'Agent 4', 'Agent 3', 'Agent 2', 'Agent 1',
   ])
   await ui.unmount()
 })
@@ -480,10 +480,10 @@ test('shows the last thing a finished session said, in one line', async ($, on) 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts.slice(2)).toEqual([
-    'Working (1)', 'Collected local_c', 'web-shop · now',
+    'Working (1)', 'Collected local_c', 'web-shop · just started',
     'Finished in the last hour (2)',
-    'Collected local_a', 'web-shop · 6 min', 'The docs are updated. Two pages changed.',
-    'Title local_b', 'local_b-repo · 59 min',
+    'Collected local_a', 'web-shop · 6 min ago', 'The docs are updated. Two pages changed.',
+    'Title local_b', 'local_b-repo · 59 min ago',
   ])
   const said = await ui.find({ type: 'Text', text: /docs are updated/ })
   expect(said?.props.wrap).toBe('truncate-end')
@@ -515,14 +515,14 @@ test('gives the same warnings, cut and last words in a terminal', async ($, on) 
     '- Add export (web-shop, quiet 9 min): The last 3 steps failed',
     '- Migrate (web-shop, 52 min): Waiting for its agents',
     '  - Agent 6 (builder, quiet 7 min): The last 3 steps failed',
-    '  - Agent 1 (builder, 1 min): Editing export.ts',
-    '  - Agent 2 (builder, 2 min): Editing export.ts',
-    '  - Agent 3 (builder, 3 min): Editing export.ts',
+    '  - Agent 5 (builder, 5 min): Editing export.ts',
     '  - Agent 4 (builder, 4 min): Editing export.ts',
+    '  - Agent 3 (builder, 3 min): Editing export.ts',
+    '  - Agent 2 (builder, 2 min): Editing export.ts',
     '  - 1 more agent',
     '',
     'Finished in the last hour',
-    '- Update the docs (web-shop, 6 min): The docs are updated.',
+    '- Update the docs (web-shop, 6 min ago): The docs are updated.',
   ].join('\n'))
 })
 
@@ -542,7 +542,7 @@ test('says the minutes past the hour of how long one works or is quiet, as the m
   await $.command.run(COMMAND)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
-  expect(texts.filter(text => / h\b/.test(text))).toEqual(['web-shop · 1 h', 'quiet 1 h 5 min', 'web-shop · 2 h 10 min', '1 h 1 min'])
+  expect(texts.filter(text => / h\b/.test(text))).toEqual(['web-shop · 1 h ago', 'quiet 1 h 5 min', 'web-shop · 2 h 10 min', '1 h 1 min'])
   await ui.unmount()
 })
 
@@ -578,10 +578,35 @@ test('shows what you asked of a session, in one line under its details', async (
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   expect(texts.slice(2)).toEqual([
-    'Working (1)', 'Collected local_a', 'web-shop · now', 'export', 'You asked: Add a CSV export to the orders page', 'Editing csv.ts',
-    'Finished in the last hour (1)', 'Collected local_b', 'web-shop · 6 min',
+    'Working (1)', 'Collected local_a', 'web-shop · just started', 'export', 'You asked: Add a CSV export to the orders page', 'Editing csv.ts',
+    'Finished in the last hour (1)', 'Collected local_b', 'web-shop · 6 min ago',
   ])
   const asked = await ui.find({ type: 'Text', text: /^You asked/ })
   expect(asked?.props.wrap).toBe('truncate-end')
   await ui.unmount()
+})
+
+test('says in a terminal what you asked, the agents in the order they started, and times in the words of the menu bar page', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, {
+    surface: 'terminal',
+    collected: [
+      collected('local_a', 'needs', { title: 'Fix login', at: NOW - 25 * 60 * MIN }),
+      collected('local_b', 'working', {
+        title: 'Add export', startedAt: NOW - 20_000, asked: 'Add a CSV export\nto the orders page', doing: 'Editing csv.ts',
+        agents: [agent('1', 'Late', 2), agent('2', 'Early', 8)],
+      }),
+      collected('local_c', 'finished', { title: 'Update the docs', at: NOW - 20_000 }),
+    ],
+  })
+
+  const answer = await $.command.run(COMMAND)
+  expect((answer.text ?? '').split('\n').filter(line => /^ *(-|You)/.test(line))).toEqual([
+    '- Fix login (web-shop, 1 day ago): Waiting for your reply',
+    '- Add export (web-shop, just started): Editing csv.ts',
+    '  You asked: Add a CSV export to the orders page',
+    '  - Early (builder, 8 min): Editing export.ts',
+    '  - Late (builder, 2 min): Editing export.ts',
+    '- Update the docs (web-shop, just now)',
+  ])
 })

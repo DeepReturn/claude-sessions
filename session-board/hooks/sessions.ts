@@ -44,6 +44,10 @@ const toAgent = (one: Fields): Agent => ({
   isWorking: one.isWorking === true,
 })
 
+// Those at work in the order they started, then those that finished last.
+const byWork = (a: Agent, b: Agent) =>
+  Number(b.isWorking) - Number(a.isWorking) || (a.isWorking ? a.startedAt - b.startedAt : b.at - a.at)
+
 /** A session as session-board/collect.js prints it; its BLANK names the fields. */
 const fromCollected = (one: Fields): Row | undefined => {
   const id = typeof one.key === 'string' ? one.key : ''
@@ -68,7 +72,7 @@ const fromCollected = (one: Fields): Row | undefined => {
     doing: textOf(one.doing),
     trouble: textOf(one.trouble),
     said: textOf(one.said),
-    agents: fieldsOf(one.agents).map(toAgent),
+    agents: fieldsOf(one.agents).map(toAgent).sort(byWork),
     link: /^local_[\w-]+$/.test(opens) ? `${LINK_START}epitaxy/${opens}` : '',
     app: opens.startsWith('/') ? opens : '',
   }
@@ -124,16 +128,18 @@ export const merge = (listed: Fields[], collected: Fields[], now: number): Row[]
 /** What `open` may be given for this session, or ''. */
 export const targetOf = (row: Row) => (row.link.startsWith(LINK_START) ? row.link : row.app)
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 // With the minutes past the hour for how long something lasts; without for how long ago it was.
 const span = (ms: number, isAgo = false) => {
   const min = Math.floor(ms / 60_000)
-  if (min < 1) return 'now'
-  if (min < 60) return `${min} min`
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 && !isAgo ? ` ${min % 60} min` : ''}`
-  return `${Math.floor(min / (24 * 60))} d`
+  if (min < 1) return isAgo ? 'just now' : 'just started'
+  const text =
+    min >= 24 * 60 ? plural(Math.floor(min / (24 * 60)), 'day')
+    : min < 60 ? `${min} min`
+    : `${Math.floor(min / 60)} h${min % 60 && !isAgo ? ` ${min % 60} min` : ''}`
+  return isAgo ? `${text} ago` : text
 }
 const since = (at: number, now: number, isAgo = false) => (at ? span(now - at, isAgo) : '')
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ')
 
 const quiet = (lastAt: number, now: number) =>
@@ -157,7 +163,7 @@ export const moreAgents = (more: number) => `${more} more ${more === 1 ? 'agent'
 export const agentTime = (agent: Agent, now: number) => since(agent.startedAt, now)
 /** How long it works or, for the others, how long ago it stopped. */
 export const rowTime = (row: Row, now: number) =>
-  since(sinceOf(row), now, row.group !== 'working')
+  since(sinceOf(row), now, row.group === 'needs' || row.group === 'finished')
 /** Branch and model, for the sessions you may act on. */
 export const detailOf = (row: Row) =>
   row.group === 'needs' || row.group === 'working' ? joined(row.branch, row.where, row.model) : ''
@@ -201,6 +207,7 @@ export const asText = (rows: Row[], now: number) => {
       const { shown, more } = shownAgents(row, now)
       return [
         `- ${line(row.title, [row.project, rowQuiet(row, now) || rowTime(row, now), row.isFailed ? 'failed' : ''], askOf(row) || doingOf(row) || saidOf(row))}`,
+        ...(row.asked !== '' ? [`  ${askedOf(row)}`] : []),
         ...shown.map(agent => `  - ${line(agent.title, [agent.type, agentQuiet(agent, now) || agentTime(agent, now)], agent.trouble || agent.doing)}`),
         ...(more > 0 ? [`  - ${moreAgents(more)}`] : []),
       ]
