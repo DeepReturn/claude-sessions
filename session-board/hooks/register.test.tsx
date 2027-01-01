@@ -231,7 +231,7 @@ test('shows the agents at work in each session, and counts them in the headline'
       'Write tests', 'Editing export.ts', '4 min', '1 agent done',
     ])
     expect(texts).toContain('Review the format')
-    expect(texts).toContain('1 h')
+    expect(texts).toContain('1 h 15 min')
     expect(texts).not.toContain('Find invoices')
     await ui.unmount()
   }
@@ -360,7 +360,7 @@ test('puts first who holds the most agents up, then who waits longest', async ($
       collected('long', 'needs', { title: 'Long', at: NOW - 50 * MIN, agents: [agent('1', 'Done one', 55, false)] }),
       collected('one', 'needs', { title: 'Holds one', at: NOW - 30 * MIN, agents: [agent('2', 'A', 3)] }),
       collected('two', 'needs', { title: 'Holds two', at: NOW - 2 * MIN, agents: [agent('3', 'B', 3), agent('4', 'C', 3), agent('5', 'D', 9, false)] }),
-      collected('busy', 'working', { title: 'Busy', at: NOW - 40 * MIN }),
+      collected('busy', 'working', { title: 'Busy', at: NOW, startedAt: NOW - 40 * MIN }),
       collected('late', 'working', { title: 'Late', at: NOW }),
     ],
   })
@@ -373,7 +373,7 @@ test('puts first who holds the most agents up, then who waits longest', async ($
     '- Title listed (listed-repo, 20 min): Waiting for your reply',
     '- Short (web-shop, 10 min): Ship it?',
     '- Late (web-shop, now)',
-    '- Busy (web-shop, now)',
+    '- Busy (web-shop, 40 min)',
   ])
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -524,4 +524,64 @@ test('gives the same warnings, cut and last words in a terminal', async ($, on) 
     'Finished in the last hour',
     '- Update the docs (web-shop, 6 min): The docs are updated.',
   ].join('\n'))
+})
+
+test('says the minutes past the hour of how long one works or is quiet, as the menu bar page does', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, {
+    list: [],
+    collected: [
+      collected('local_a', 'working', { startedAt: NOW - 125 * MIN, lastAt: NOW - 65 * MIN }),
+      collected('local_b', 'working', {
+        startedAt: NOW - 130 * MIN, lastAt: NOW - 65 * MIN, agents: [agent('1', 'Build the button', 61)],
+      }),
+      collected('local_c', 'needs', { at: NOW - 65 * MIN, question: 'Ship it?' }),
+    ],
+  })
+
+  await $.command.run(COMMAND)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts.filter(text => / h\b/.test(text))).toEqual(['web-shop · 1 h', 'quiet 1 h 5 min', 'web-shop · 2 h 10 min', '1 h 1 min'])
+  await ui.unmount()
+})
+
+test('lists the working sessions by when they started, the latest first', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, {
+    list: [],
+    collected: [
+      collected('local_a', 'working', { startedAt: NOW - 30 * MIN, at: NOW }),
+      collected('local_b', 'working', { startedAt: NOW - 2 * MIN, at: NOW - MIN }),
+      collected('local_c', 'working', { startedAt: 0, at: NOW - 10 * MIN }),
+    ],
+  })
+
+  await $.command.run(COMMAND)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts.filter(text => /^Collected/.test(text))).toEqual(['Collected local_b', 'Collected local_c', 'Collected local_a'])
+  await ui.unmount()
+})
+
+test('shows what you asked of a session, in one line under its details', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, {
+    list: [],
+    collected: [
+      collected('local_a', 'working', { asked: 'Add a CSV export\nto the orders page', branch: 'export', doing: 'Editing csv.ts' }),
+      collected('local_b', 'finished', { at: NOW - 6 * MIN }),
+    ],
+  })
+
+  await $.command.run(COMMAND)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts.slice(2)).toEqual([
+    'Working (1)', 'Collected local_a', 'web-shop · now', 'export', 'You asked: Add a CSV export to the orders page', 'Editing csv.ts',
+    'Finished in the last hour (1)', 'Collected local_b', 'web-shop · 6 min',
+  ])
+  const asked = await ui.find({ type: 'Text', text: /^You asked/ })
+  expect(asked?.props.wrap).toBe('truncate-end')
+  await ui.unmount()
 })

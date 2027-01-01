@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agent, Board, Row } from '../types'
 import {
-  agentQuiet, agentTime, askOf, asText, detailOf, doingOf, GROUPS, headlineOf, merge, moreAgents, parseSessions,
+  agentQuiet, agentTime, askedOf, askOf, asText, detailOf, doingOf, GROUPS, headlineOf, merge, moreAgents, parseSessions,
   rowQuiet, rowTime, saidOf, shownAgents, targetOf, workingAgents,
 } from './sessions'
 
@@ -165,6 +165,7 @@ export const register: Register = on => {
                 </Box>
               )}
               {caption(detailOf(row))}
+              {caption(askedOf(row))}
             </Box>
             {(row.link !== '' || row.app !== '') && (
               <Button

@@ -30,6 +30,8 @@ export type Row = {
   /** Its own last entry, not its agents'. Only from collect.js. */
   lastAt: number
   question: string
+  /** What the person asked of it. Only from collect.js. */
+  asked: string
   doing: string
   /** What goes wrong, such as 'The last 3 steps failed'. */
   trouble: string

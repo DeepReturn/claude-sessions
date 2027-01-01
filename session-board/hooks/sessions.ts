@@ -64,6 +64,7 @@ const fromCollected = (one: Fields): Row | undefined => {
     startedAt: numberOf(one.startedAt),
     lastAt: numberOf(one.lastAt),
     question: textOf(one.question, 160),
+    asked: textOf(one.asked),
     doing: textOf(one.doing),
     trouble: textOf(one.trouble),
     said: textOf(one.said),
@@ -88,7 +89,7 @@ const fromListed = (one: Fields, found: Row | undefined, now: number): Row | und
   if (!id || !group) return undefined
 
   return {
-    branch: '', where: '', model: '', startedAt: 0, lastAt: 0, question: '', doing: '', trouble: '', said: '', agents: [],
+    branch: '', where: '', model: '', startedAt: 0, lastAt: 0, question: '', asked: '', doing: '', trouble: '', said: '', agents: [],
     ...found,
     id,
     group,
@@ -105,10 +106,11 @@ export const workingAgents = (row: Row) => row.agents.filter(agent => agent.isWo
 
 const groupIndex = (row: Row) => GROUPS.findIndex(({ id }) => id === row.group)
 // Who needs you: first the one that holds the most agents up, then the one that waits longest.
-// The others: the latest first.
+// The others: the latest first; of those working, the one that started latest.
+const sinceOf = (row: Row) => (row.group === 'working' && row.startedAt) || row.at
 const byUrgency = (a: Row, b: Row) => {
   if (a.group !== b.group) return groupIndex(a) - groupIndex(b)
-  if (a.group !== 'needs') return b.at - a.at
+  if (a.group !== 'needs') return sinceOf(b) - sinceOf(a)
   return workingAgents(b).length - workingAgents(a).length || a.at - b.at
 }
 
@@ -122,14 +124,15 @@ export const merge = (listed: Fields[], collected: Fields[], now: number): Row[]
 /** What `open` may be given for this session, or ''. */
 export const targetOf = (row: Row) => (row.link.startsWith(LINK_START) ? row.link : row.app)
 
-const span = (ms: number) => {
+// With the minutes past the hour for how long something lasts; without for how long ago it was.
+const span = (ms: number, isAgo = false) => {
   const min = Math.floor(ms / 60_000)
   if (min < 1) return 'now'
   if (min < 60) return `${min} min`
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h`
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 && !isAgo ? ` ${min % 60} min` : ''}`
   return `${Math.floor(min / (24 * 60))} d`
 }
-const since = (at: number, now: number) => (at ? span(now - at) : '')
+const since = (at: number, now: number, isAgo = false) => (at ? span(now - at, isAgo) : '')
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ')
 
@@ -154,13 +157,15 @@ export const moreAgents = (more: number) => `${more} more ${more === 1 ? 'agent'
 export const agentTime = (agent: Agent, now: number) => since(agent.startedAt, now)
 /** How long it works or, for the others, how long ago it stopped. */
 export const rowTime = (row: Row, now: number) =>
-  since((row.group === 'working' && row.startedAt) || row.at, now)
+  since(sinceOf(row), now, row.group !== 'working')
 /** Branch and model, for the sessions you may act on. */
 export const detailOf = (row: Row) =>
   row.group === 'needs' || row.group === 'working' ? joined(row.branch, row.where, row.model) : ''
 /** What it asks; a session that needs you without a question waits for your reply. */
 export const askOf = (row: Row) =>
   row.question || (row.group === 'needs' && !row.isFailed ? 'Waiting for your reply' : '')
+/** What the person asked of it. */
+export const askedOf = (row: Row) => (row.asked !== '' ? `You asked: ${row.asked}` : '')
 /** What a working session does; trouble is said instead. */
 export const doingOf = (row: Row) => (row.group === 'working' ? row.trouble || row.doing : '')
 /** The last thing a finished session said. */
