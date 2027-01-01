@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds "Claude Sessions.app" into ~/Applications with what macOS ships.
 set -e
-# The menu's section headings need macOS 14.
+# Not tested on anything older.
 if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
   echo "Claude Sessions needs macOS 14 or later. This Mac has $(sw_vers -productVersion)." >&2
   exit 1
@@ -16,6 +16,7 @@ plutil -replace CFBundleIdentifier -string local.claude-sessions "$P"
 plutil -replace CFBundleName -string "Claude Sessions" "$P"
 plutil -remove CFBundleIconName "$P" 2>/dev/null || true
 rm -f "$TMP/a.app/Contents/Resources/Assets.car"
+cp view/overview.html "$TMP/a.app/Contents/Resources/"
 mkdir "$TMP/i.iconset"
 osascript -l JavaScript - "$TMP/big.png" <<'JS'
 ObjC.import('Cocoa')
