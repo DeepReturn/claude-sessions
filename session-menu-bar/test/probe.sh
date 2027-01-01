@@ -8,6 +8,26 @@ bash build.sh
 mkdir -p "$HOME/.claude/sessions"
 F=$(pgrep -x Finder | head -1)
 echo "{\"pid\": $F, \"sessionId\": \"cli-f\", \"cwd\": \"/x/shop\", \"name\": \"Evil </script><b>title\", \"status\": \"busy\", \"statusUpdatedAt\": $(($(date +%s)*1000))}" > "$HOME/.claude/sessions/f.json"
+{ cat ../session-board/collect.js; sed 's/^function run()/function start()/' app.js; cat <<'JS'
+function pagePath() { return ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey('OVERVIEW_PAGE')) }
+function run() {
+  const out = []
+  const spin = n => { for (let i = 0; i < n * 10; i++) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1)) }
+  const step = (name, f) => { try { out.push(name + ': ' + f()) } catch (e) { out.push(name + ' FAILED: ' + e.message + ' | ' + e.line + ' | ' + e.stack) } }
+  $.NSApplication.sharedApplication
+  step('consts', () => [$.WKUserScriptInjectionTimeAtDocumentStart, $.NSMinYEdge, $.NSEventMaskRightMouseDown, $.NSPopoverBehaviorTransient].join())
+  step('start', () => start())
+  step('load', () => { spin(5); return isLoaded })
+  step('open', () => { openOverview(); return popover.isShown })
+  step('spin', () => { spin(2); return popover.isShown })
+  step('eval', () => { let got = 'none'; web.evaluateJavaScriptCompletionHandler('1+1', (r, e) => { got = ObjC.unwrap(r) }); spin(2); return got })
+  step('shot', () => { let got = 'none'; web.takeSnapshotWithConfigurationCompletionHandler(null, (image, e) => { got = image.isNil() ? 'nil' : image.size.width + 'x' + image.size.height }); spin(3); return got })
+  step('frame', () => JSON.stringify(item.button.window.frame))
+  return out.join('\n')
+}
+JS
+} > "$OUT/steps.js"
+OVERVIEW_PAGE="$PWD/view/overview.html" osascript -l JavaScript "$OUT/steps.js" 2>&1
 "$HOME/Applications/Claude Sessions.app/Contents/MacOS/applet" > "$OUT/app.log" 2>&1 &
 APP=$!
 sleep 12
@@ -36,7 +56,13 @@ function run(argv) {
 }
 JS
 act() { osascript -l JavaScript "$OUT/do.js" "$@" 2>&1; }
-see() { echo "== $1"; act windows "$APP"; screencapture -x "$OUT/$1.png"; }
+see() {
+  echo "== $1"; act windows "$APP"; screencapture -x "$OUT/$1.png"
+  sips -Z 1000 -s format jpeg -s formatOptions 50 "$OUT/$1.png" --out "$OUT/$1.jpg" > /dev/null
+  echo "PICTURE $1.jpg $(base64 -i "$OUT/$1.jpg" | tr -d '\n')"
+}
+osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get value of static texts of windows" 2>&1
+osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {description, position, size} of menu bar items of menu bars" 2>&1
 act consts
 POS=$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {position, size} of menu bar item 1 of menu bar 1" 2>&1)
 [[ "$POS" =~ ^[0-9-]+, ]] || POS=$(echo "menu bar 1 failed: $POS" >&2; osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP) to get {position, size} of menu bar item 1 of menu bar 2" 2>&1)

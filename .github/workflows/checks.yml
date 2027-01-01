@@ -69,6 +69,8 @@ jobs:
         with:
           name: overview-${{ matrix.os }}
           path: overview.png
+      - run: echo "PICTURE overview.png $(base64 -i overview.png | tr -d '\n')" # TEMPORARY
+        if: always()
       - run: bash session-menu-bar/test/probe.sh "$RUNNER_TEMP/probe" # TEMPORARY
         if: always()
       - uses: actions/upload-artifact@v7
