@@ -53,8 +53,6 @@ A session that has finished stays in the list for an hour. Those that finished s
 
 With 10 or more sessions, the quiet ones go behind a button such as **7 quiet sessions**: those running in the background, and those that finished before you last looked. Sessions that finished since you last looked stay visible.
 
-Until you click a row, the overview opens one for you if everything then still fits without scrolling: the first working session that has agents, or the first session when there are 3 or fewer. While you look, it stays on that row until that session starts or stops working.
-
 A session you have opened but not answered stays among those that need you for 24 hours after its last activity.
 
 To start it at login, add it in System Settings > General > Login Items.
