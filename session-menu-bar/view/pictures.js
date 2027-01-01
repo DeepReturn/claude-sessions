@@ -1,4 +1,4 @@
-// Draws docs/overview.png for the README from the made-up sessions, light next to dark.
+// Draws docs/overview.png for the README from the made-up sessions, light next to dark, each as large as the popover.
 // Run by hand after a change to the overview. Needs Playwright: node session-menu-bar/view/pictures.js
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -12,17 +12,15 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 420, height: 640 }, deviceScaleFactor: 2, colorScheme })
     await page.goto(pathToFileURL(path.join(__dirname, 'overview.html')).href)
     await page.evaluate(data => render(data), demo(Date.now()))
-    // As high as it takes to show every session.
-    const more = await page.evaluate(() => { const list = document.getElementById('list'); return list.scrollHeight - list.clientHeight })
-    await page.setViewportSize({ width: 420, height: 640 + more })
     pictures.push((await page.screenshot({ animations: 'disabled' })).toString('base64'))
   }
-  const page = await browser.newPage({ viewport: { width: 920, height: 640 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage({ viewport: { width: 920, height: 688 }, deviceScaleFactor: 2 })
+  // A gray that both the light and the dark page stand out from, on GitHub's white and on its black.
   await page.setContent(`<style>
-    body { margin: 0; padding: 24px; display: inline-flex; gap: 32px }
-    img { width: 420px; border-radius: 14px; box-shadow: 0 0 0 1px #8886, 0 6px 18px #0004 }
+    body { margin: 0; padding: 24px; display: inline-flex; gap: 32px; background: #8b8e94 }
+    img { width: 420px; border-radius: 14px; box-shadow: 0 0 0 1px #0003, 0 6px 18px #0005 }
   </style>` + pictures.map(data => `<img src="data:image/png;base64,${data}">`).join(''))
-  await page.locator('body').screenshot({ path: path.join(__dirname, '../../docs/overview.png'), omitBackground: true })
+  await page.locator('body').screenshot({ path: path.join(__dirname, '../../docs/overview.png') })
   await browser.close()
 }
 main()
