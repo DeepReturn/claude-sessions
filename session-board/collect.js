@@ -140,8 +140,12 @@ function note(one, d, isAgent) {
   for (const { tool_use_id: call, is_error: isError, content: body } of results) {
     // That the person said no to a tool is neither a failure nor a success.
     const isNo = /^User rejected/.test(d.toolUseResult) || /^(The user doesn't want to|\[Request interrupted)/.test(typeof body === 'string' ? body : ((body || [])[0] || {}).text)
+    // Tools called together are one step: when one fails, the others are cancelled.
     if (!isError) one.fails = 0
-    else if (!isNo) one.fails++
+    else if (!isNo && one.failed !== one.message) {
+      one.fails++
+      one.failed = one.message
+    }
     const { name } = one.calls.get(call) || {}
     one.calls.delete(call)
     const about = d.toolUseResult || {}
@@ -155,8 +159,10 @@ function note(one, d, isAgent) {
   if (first.startsWith('[Request interrupted')) one.isEnded = true
   else one.promptAt = at
   // A notice from Claude Code, from another session or about a slash command is not what the person asked.
-  const isNotice = d.origin || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin) || /^\s*(<command-|\[Request interrupted)/.test(first)
-  if (!isNotice && line(first)) one.asked = line(first, 120)
+  const isNotice = (d.origin && d.origin.kind !== 'human') || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin) || /^\s*(<command-|\[Request interrupted)/.test(first)
+  if (isNotice || !line(first)) return
+  one.asked = line(first, 120)
+  one.fails = 0
 }
 
 // Transcripts grow to many MB. Reads only the end of each, and after that only what was added.
