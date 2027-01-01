@@ -30,7 +30,7 @@ function fakeMac(now) {
     reads: [], // { path, from, length } for each piece read of a transcript
     commands: [], opened: [], notifications: [], prefs: {}, isQuit: false,
     page: null, // what render() in the page got last
-    pageText: '<!DOCTYPE html>', event: { type: 1, modifierFlags: 0 }, menusShown: 0,
+    pageText: '<!DOCTYPE html>', event: { type: 1, modifierFlags: 0 }, menusShown: 0, activated: 0,
     button: { bounds: { size: { height: 24 } }, sendActionOn() {}, performClick() { mac.menusShown++ } },
   }
 
@@ -55,7 +55,6 @@ function fakeMac(now) {
       mac.script = script
       vm.runInNewContext(script, { render: data => { mac.page = JSON.parse(JSON.stringify(data)) } })
     },
-    get stopLoading() { mac.isStopped = true; return undefined },
   }
   const popover = mac.popover = {
     isShown: false,
@@ -109,13 +108,14 @@ function fakeMac(now) {
     NSRunningApplication: { runningApplicationWithProcessIdentifier: pid => (mac.apps[pid]
       ? some({ activationPolicy: mac.apps[pid].policy, bundleURL: some({ path: box(mac.apps[pid].path) }) }) : nil) },
     NSURL: { URLWithString: text => text, fileURLWithPath: one => 'file://' + one },
-    NSWorkspace: { sharedWorkspace: { openURL: url => mac.opened.push(url) } },
+    NSWorkspace: { sharedWorkspace: { openURL: url => mac.opened.push(url),
+      frontmostApplication: some({ activateWithOptions: () => { mac.activated++ } }) } },
     NSApplication: { sharedApplication: {
       terminate: () => { mac.isQuit = true }, activateIgnoringOtherApps() {},
       get currentEvent() { return some(mac.event) },
     } },
     NSEvent: { pressedMouseButtons: 0, modifierFlags: 0 },
-    NSEventTypeRightMouseDown: 3, NSEventTypeRightMouseUp: 4, NSEventModifierFlagControl: 1 << 18,
+    NSEventTypeLeftMouseDown: 1, NSEventTypeLeftMouseUp: 2, NSEventTypeRightMouseDown: 3, NSEventTypeRightMouseUp: 4, NSEventModifierFlagControl: 1 << 18,
     NSMakeRect() {}, NSMakeSize() {},
     NSBundle: { mainBundle: { pathForResourceOfType: (name, type) => `/App/${name}.${type}` } },
     WKWebViewConfiguration: { alloc: { init: {

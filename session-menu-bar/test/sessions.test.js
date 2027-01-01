@@ -224,6 +224,25 @@ test('a right click or a click with Control offers Quit instead', () => {
   assert.equal(mac.isQuit, true)
 })
 
+test('VoiceOver opens the overview, although it presses with Control and Option', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  mac.send('close')
+  mac.now += 1000
+  mac.press({ type: 10, modifierFlags: 1 << 18 | 1 << 19 })
+  assert.equal(mac.menusShown, 0)
+  assert.equal(mac.popover.isShown, true)
+})
+
+test('closing the overview gives the keyboard back to the app in front', () => {
+  const mac = fakeMac(NOW)
+  mac.run()
+  assert.equal(mac.activated, 0)
+  mac.send('close')
+  assert.equal(mac.popover.isShown, false)
+  assert.equal(mac.activated, 1)
+})
+
 test('opens only what is listed, and closes the overview when it does', () => {
   const mac = fakeMac(NOW)
   mac.live(1, { status: 'busy', hostSessionId: 'local_1' })
@@ -266,14 +285,17 @@ test('keeps the last list and says so when the sessions cannot be read', () => {
 test('the page leads nowhere, and loads again when macOS ended its process', () => {
   const mac = fakeMac(NOW)
   mac.run()
+  // A reload, for example.
+  mac.loaded = ''
   mac.call('webView:didStartProvisionalNavigation:')
-  assert.equal(mac.isStopped, true)
-  mac.isStopped = false
+  assert.equal(mac.loaded, mac.pageText)
+  mac.call('webView:didFinishNavigation:')
   mac.loaded = ''
   mac.call('webViewWebContentProcessDidTerminate:')
-  mac.call('webView:didStartProvisionalNavigation:')
-  assert.equal(mac.isStopped, false)
   assert.equal(mac.loaded, mac.pageText)
+  mac.loaded = ''
+  mac.call('webView:didStartProvisionalNavigation:')
+  assert.equal(mac.loaded, '')
 })
 
 test('quits from the page', () => {

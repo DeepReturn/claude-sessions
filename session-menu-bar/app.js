@@ -15,11 +15,13 @@ ObjC.registerSubclass({
       types: ['void', ['id']],
       implementation: _ => {
         // The buttons and keys that are down now, as the current event can already be another one.
-        const isRight = (Number($.NSEvent.pressedMouseButtons) & 2) !== 0
-          || (Number($.NSEvent.modifierFlags) & $.NSEventModifierFlagControl) !== 0 || wasRight()
+        // Control counts only with the mouse: VoiceOver presses the icon with Control and Option.
+        const down = Number($.NSEvent.pressedMouseButtons)
+        const isRight = (down & 2) !== 0
+          || ((down & 1) !== 0 && (Number($.NSEvent.modifierFlags) & $.NSEventModifierFlagControl) !== 0) || wasRight()
         // Only once this press is over: the menu would take its end, and the icon the next press.
         if (isRight) target.performSelectorWithObjectAfterDelay('showQuitMenu:', $(), 0)
-        else if (popover.isShown) popover.close
+        else if (popover.isShown) closeOverview()
         // The press that closes the popover also arrives here, and must not open it again.
         else if (Date.now() - closedAt > 200) openOverview()
       },
@@ -31,8 +33,8 @@ ObjC.registerSubclass({
       types: ['void', ['id', 'id']],
       implementation: (_, message) => receive(ObjC.deepUnwrap(message.body)),
     },
-    // The page never leads anywhere else, so whatever loads after it is stopped.
-    'webView:didStartProvisionalNavigation:': { types: ['void', ['id', 'id']], implementation: _ => { if (isLoaded) web.stopLoading } },
+    // The page never leads anywhere else. Whatever loads after it, also a reload, would leave it empty.
+    'webView:didStartProvisionalNavigation:': { types: ['void', ['id', 'id']], implementation: _ => { if (isLoaded) loadPage() } },
     'webView:didFinishNavigation:': {
       types: ['void', ['id', 'id']],
       implementation: _ => {
@@ -47,6 +49,7 @@ ObjC.registerSubclass({
 
 // Cocoa alone doesn't keep these alive, so they stay here for as long as the app runs.
 let target, item, quitMenu, popover, web
+let before // The app that was in front before the overview opened.
 // An object that is left out must be $(), as null arrives as an object of its own. But a
 // callback must be a function, or the app crashes once it is called.
 const ignore = () => {}
@@ -73,8 +76,9 @@ function notifyNew(needing) {
 function wasRight() {
   const event = $.NSApplication.sharedApplication.currentEvent
   if (event.isNil()) return false
-  return [$.NSEventTypeRightMouseDown, $.NSEventTypeRightMouseUp].includes(Number(event.type))
-    || (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0
+  const type = Number(event.type)
+  return [$.NSEventTypeRightMouseDown, $.NSEventTypeRightMouseUp].includes(type)
+    || ([$.NSEventTypeLeftMouseDown, $.NSEventTypeLeftMouseUp].includes(type) && (Number(event.modifierFlags) & $.NSEventModifierFlagControl) !== 0)
 }
 
 // An icon that has a menu shows it at every click, so it has one only for this click.
@@ -92,7 +96,7 @@ function receive(message) {
   const { name, value } = message || {}
   if (name === 'open' && rows.some(row => row.opens === value)) openSession(value)
   if (name === 'notify') switchNotify(!!value)
-  if (name === 'close') popover.close
+  if (name === 'close') closeOverview()
   if (name === 'quit') quit()
 }
 
@@ -141,10 +145,17 @@ function openOverview() {
   // Without this it would take the look of the menu bar, which can be dark in light mode.
   popover.appearance = $.NSApplication.sharedApplication.effectiveAppearance
   popover.showRelativeToRectOfViewPreferredEdge(item.button.bounds, item.button, $.NSMinYEdge)
+  before = $.NSWorkspace.sharedWorkspace.frontmostApplication
   // An app without a Dock icon gets no key presses until it is made active.
   $.NSApplication.sharedApplication.activateIgnoringOtherApps(true)
   web.window.makeKeyWindow
   web.window.makeFirstResponder(web)
+}
+
+// Typing goes on in the app that was in front.
+function closeOverview() {
+  popover.close
+  if (before && !before.isNil()) before.activateWithOptions(0)
 }
 
 function pagePath() { return $.NSBundle.mainBundle.pathForResourceOfType('overview', 'html') }
@@ -154,7 +165,9 @@ function loadPage() {
   web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), $())
 }
 
-const ON_ESCAPE = `addEventListener('keydown', event => {
+// The menu of a right click in the page would offer Reload.
+const IN_PAGE = `addEventListener('contextmenu', event => event.preventDefault())
+addEventListener('keydown', event => {
   if (event.key === 'Escape' && !event.defaultPrevented) webkit.messageHandlers.app.postMessage({ name: 'close' })
 })`
 
@@ -164,7 +177,7 @@ function makeOverview() {
   config.preferences.tabFocusesLinks = true // Without it, Tab skips buttons.
   config.userContentController.addScriptMessageHandlerName(target, 'app')
   config.userContentController.addUserScript(
-    $.WKUserScript.alloc.initWithSourceInjectionTimeForMainFrameOnly(ON_ESCAPE, $.WKUserScriptInjectionTimeAtDocumentStart, true))
+    $.WKUserScript.alloc.initWithSourceInjectionTimeForMainFrameOnly(IN_PAGE, $.WKUserScriptInjectionTimeAtDocumentStart, true))
   web = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, WIDTH, HEIGHT), config)
   web.navigationDelegate = target
   const controller = $.NSViewController.alloc.init
