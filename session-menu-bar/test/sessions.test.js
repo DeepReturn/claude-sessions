@@ -293,10 +293,14 @@ test('passes on the limits that the panel wrote, and keeps them while the file i
   const file = '/Users/x/Library/Application Support/Claude Sessions/limits.json'
   mac.run()
   assert.equal(mac.page.limits, null)
+  assert.match(mac.page.limitsHint, /install the Claude Sessions panel/)
+  mac.files['/Users/x/.claude/plugins/installed_plugins.json'] = { at: NOW / 1000, text: '{"plugins":{"session-board@claude-sessions":[]}}' }
+  mac.tick(5)
+  assert.match(mac.page.limitsHint, /once Claude has answered/)
   const limits = { five_hour: { percent: 42, resetsAt: NOW + 1000, at: NOW } }
   mac.files[file] = { at: NOW / 1000, text: JSON.stringify(limits) }
   mac.tick(5)
-  assert.deepEqual(mac.page.limits, limits)
+  assert.deepEqual([mac.page.limits, mac.page.limitsHint], [limits, ''])
   mac.files[file].text = '{"five'
   mac.tick(5)
   assert.deepEqual(mac.page.limits, limits)
