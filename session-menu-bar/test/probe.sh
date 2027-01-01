@@ -21,7 +21,7 @@ function run() {
   step('open', () => { openOverview(); return popover.isShown })
   step('spin', () => { spin(2); return popover.isShown })
   step('eval', () => { let got = 'none'; web.evaluateJavaScriptCompletionHandler('1+1', (r, e) => { got = ObjC.unwrap(r) }); spin(2); return got })
-  step('eval nil', () => { web.evaluateJavaScriptCompletionHandler('document.title = "x"', $()); spin(1); return ObjC.unwrap(web.title) })
+  step('eval nil', () => { web.evaluateJavaScriptCompletionHandler('document.title = "x"', ignore); spin(1); return ObjC.unwrap(web.title) })
   step('shot', () => { let got = 'none'; web.takeSnapshotWithConfigurationCompletionHandler($(), (image, e) => { got = image.isNil() ? 'nil' : image.size.width + 'x' + image.size.height }); spin(3); return got })
   step('frame', () => JSON.stringify(item.button.window.frame))
   return out.join('\n')
