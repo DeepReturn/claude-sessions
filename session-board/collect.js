@@ -90,6 +90,7 @@ const fromUtf8 = bytes => {
 function note(one, d, isAgent) {
   if (!d || (d.isSidechain && !isAgent)) return
   const at = Date.parse(d.timestamp) || 0
+  one.from = one.from || at
   const { id, content, model, usage, stop_reason: reason } = d.message || {}
   // How a session hears that an agent it did not wait for has ended or was stopped.
   const told = d.type === 'queue-operation' ? d.content : d.type === 'attachment' ? (d.attachment || {}).prompt : d.origin ? content : ''
@@ -141,13 +142,15 @@ function note(one, d, isAgent) {
 // Transcripts grow to many MB. Reads only the end of each, and after that only what was added.
 let transcripts = {}
 let followed = {}
-function follow(path, isAgent) {
+// Goes back to what was written at the time `since`, if that is not too far.
+function follow(path, isAgent, since = Infinity) {
   const about = $.NSFileManager.defaultManager.attributesOfItemAtPathError(path, null)
   if (about.isNil()) return null
   const size = Number(about.fileSize)
   const fileAt = about.fileModificationDate.timeIntervalSince1970 * 1000
   let one = transcripts[path]
-  if (!one || one.size !== size || one.fileAt !== fileAt) {
+  const isShort = one && one.from > since && !one.isMost
+  if (!one || isShort || one.size !== size || one.fileAt !== fileAt) {
     const take = () => {
       const bytes = readBytes(path, one.end, size - one.end)
       // The last line can be half written. It is read again when there is more.
@@ -158,12 +161,12 @@ function follow(path, isAgent) {
         try { note(one, JSON.parse(fromUtf8(row)), isAgent) } catch (_) {}
       }
     }
-    if (one && size > one.size && size - one.end <= MOST_BYTES) take()
+    if (one && !isShort && size > one.size && size - one.end <= MOST_BYTES) take()
     else for (let length = TAIL_BYTES; ; length *= 4) {
       one = { end: Math.max(0, size - length), calls: new Map(), ended: new Map(), tool: null, hasAnswer: false, isEnded: false,
-        last: 0, promptAt: 0, branch: '', model: '', contextTokens: 0, about: one && one.about }
+        isMost: size <= length || length >= MOST_BYTES, from: 0, last: 0, promptAt: 0, branch: '', model: '', contextTokens: 0, about: one && one.about }
       take()
-      if (one.end === 0 || size <= length || length >= MOST_BYTES || (one.hasAnswer && (isAgent || one.promptAt))) break
+      if (one.isMost || (one.from <= since && one.hasAnswer && (isAgent || one.promptAt))) break
     }
     one.size = size
     one.fileAt = fileAt
@@ -172,12 +175,14 @@ function follow(path, isAgent) {
   }
   return followed[path] = one
 }
-const tryFollow = (path, isAgent) => { try { return path ? follow(path, isAgent) : null } catch (_) { return null } }
+const tryFollow = (path, isAgent, since) => { try { return path ? follow(path, isAgent, since) : null } catch (_) { return null } }
 
 // The agents of a session that work or have ended just now, each with its transcript. The
 // session's own process is alive.
-function agentsOf(files, main, d, turnAt, now) {
+function agentsOf(files, mainPath, d, turnAt, now) {
   const all = files.filter(file => file.at >= (d.startedAt || 0)).map(file => ({ ...file, one: tryFollow(file.path, true) }))
+  // That an agent was stopped can stand far back in the transcript of the session.
+  const main = tryFollow(mainPath, false, Math.min(...all.map(({ one }) => (one && one.last && !one.isEnded ? one.last : Infinity))))
   const ended = new Map([main, ...all.map(({ one }) => one)].flatMap(one => (one ? [...one.ended] : [])))
   return all.map(({ path, at: fileAt, one }) => {
     const id = path.split('/').pop().slice(6, -6)
@@ -198,10 +203,11 @@ function agentsOf(files, main, d, turnAt, now) {
 const doingOf = (one, hasAgents) => !one || !(one.hasAnswer || one.last) ? '' : !one.tool ? 'Thinking'
   : hasAgents && isAgentTool(one.tool.name) ? 'Waiting for its agents' : one.tool.doing
 
-// What a session that waits for you asks. While its agents work, their start is not what it asks about.
+// What a session that waits for you asks. While its agents work, their start is not what it asks
+// about. Of tools called together, those that only read go on beside the one that waits.
 function questionOf(one, hasAgents) {
   const open = one ? [...one.calls.values()].filter(call => !hasAgents || !isAgentTool(call.name)) : []
-  const call = open.find(call => call.name === 'AskUserQuestion') || open[0]
+  const call = open.find(call => call.name === 'AskUserQuestion') || open.find(call => !/^(Read|Grep|Glob)$/.test(call.name)) || open[0]
   return !call ? '' : call.question || 'Wants to ' + call.want
 }
 
@@ -244,19 +250,22 @@ function elapsedMs(text) {
 // A session says "idle" as soon as its turn ends, also when a command or an agent
 // it started is still running. Finds those, and the transcripts:
 // commands { pid: starts of its commands }, files { Claude Code session id: { main, agents } }
-// with { path, at } for each file, and parents { pid: parent pid }.
+// with { path, at } for each file, parents { pid: parent pid }, and startedAt { pid: its start }.
 function readBackground(cliIds) {
-  const commands = {}, files = {}, parents = {}
+  const commands = {}, files = {}, parents = {}, startedAt = {}
   const paths = cliIds.filter(id => /^[\w-]+$/.test(id)).map(id => '"$HOME"/.claude/projects/*/' + id).map(path => path + '.jsonl ' + path + '/subagents')
   let text = ''
   try {
-    text = app.doShellScript("ps -axww -o pid=,ppid=,etime=,command= | awk '{print \"P\", $1, $2} /[s]hell-snapshots\\//{print \"C\", $2, $3}'; "
+    text = app.doShellScript("ps -axww -o pid=,ppid=,etime=,command= | awk '{print \"P\", $1, $2, $3} /[s]hell-snapshots\\//{print \"C\", $2, $3}'; "
       + (paths.length ? 'find ' + paths.join(' ') + " -type f -name '*.jsonl' \\( ! -name 'agent-*' -o -mmin -" + TOOL_MIN + " \\) -exec stat -f 'A %m %N' {} + 2>/dev/null; " : '') + 'true')
   } catch (_) {}
   const now = Date.now()
   for (const row of text.split(/[\r\n]+/)) {
     const [kind, a, ...rest] = row.split(' ')
-    if (kind === 'P') parents[a] = Number(rest[0])
+    if (kind === 'P') {
+      parents[a] = Number(rest[0])
+      if (rest[1]) startedAt[a] = now - elapsedMs(rest[1])
+    }
     if (kind === 'C') (commands[a] = commands[a] || []).push(now - elapsedMs(rest[0]))
     if (kind !== 'A') continue
     const file = { path: rest.join(' '), at: Number(a) * 1000 }
@@ -267,7 +276,7 @@ function readBackground(cliIds) {
     if (sub) { if (/(^|\/)agent-(?!acompact-|aprompt_suggestion-)[^/]+$/.test(sub)) mine.agents.push(file) }
     else if (!mine.main || mine.main.at < file.at) mine.main = file
   }
-  return { commands, files, parents }
+  return { commands, files, parents, startedAt }
 }
 
 // A session outside the desktop app has no link. Finds the app it runs in, such as
@@ -313,9 +322,11 @@ function collect(now) {
   for (const one of Object.values(saved)) {
     if (one.isAsking && (!one.isSeen || now - one.at <= SEEN_ASK_MS)) rows[one.id] = { ...BLANK, key: one.id, opens: one.id, title: one.title, project: projectOf(one.cwd), at: one.at, group: 'needs', question: one.question }
   }
-  const { commands, files, parents } = readBackground(live.map(([, d]) => d.sessionId || ''))
+  const { commands, files, parents, startedAt } = readBackground(live.map(([, d]) => d.sessionId || ''))
   followed = {}
   const addLive = (name, d) => {
+    // The session has crashed, and another program now has its process number.
+    if (d.startedAt && startedAt[d.pid] > d.startedAt + 60000) return
     let at = d.statusUpdatedAt || d.updatedAt || 0
     const id = /^local_[\w-]+$/.test(d.hostSessionId) ? d.hostSessionId : ''
     const isOn = d.status === 'waiting' || d.status === 'busy'
@@ -323,8 +334,9 @@ function collect(now) {
     const mine = files[d.sessionId] || { main: null, agents: [] }
     const started = (commands[d.pid] || []).sort((a, b) => a - b)
     if (!isOn && !isRecent && !started.length && !mine.agents.length && !rows[id]) return
-    const main = tryFollow(mine.main && mine.main.path, false)
-    const agents = agentsOf(mine.agents, main, d, at, now)
+    const mainPath = mine.main && mine.main.path
+    const agents = agentsOf(mine.agents, mainPath, d, at, now)
+    const main = mainPath ? followed[mainPath] : null
     const working = agents.filter(([agent]) => agent.isWorking)
     const group = d.status === 'waiting' ? 'needs'
       : d.status === 'busy' ? 'working'
@@ -344,7 +356,7 @@ function collect(now) {
       return
     }
     if (group === '') return
-    if (group === 'background' && started.length) at = started[started.length - 1]
+    if (group === 'background' && details.commands.length) at = details.commands[details.commands.length - 1].startedAt
     const opens = id || appOf(d.pid, parents)
     rows[id || name] = {
       ...BLANK, ...details,
