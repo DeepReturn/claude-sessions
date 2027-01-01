@@ -159,10 +159,13 @@ function note(one, d, isAgent) {
   if (first.startsWith('[Request interrupted')) one.isEnded = true
   else one.promptAt = at
   // A notice from Claude Code, from another session or about a slash command is not what the person asked.
-  const isNotice = (d.origin && d.origin.kind !== 'human') || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin) || /^\s*(<command-|\[Request interrupted)/.test(first)
-  if (isNotice || !line(first)) return
-  one.asked = line(first, 120)
+  const isNotice = (d.origin && d.origin.kind !== 'human') || d.promptSource === 'system' || /^(peer|task_notification|system)$/.test(d.turnOrigin)
+  // A slash command and a stop start no new work, so what came before still counts.
+  if (/^\s*(<command-|\[Request interrupted)/.test(first) || !line(first)) return
   one.fails = 0
+  if (isNotice) return
+  one.said = ''
+  one.asked = line(first, 120)
 }
 
 // Transcripts grow to many MB. Reads only the end of each, and after that only what was added.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-HbnCuUkf3kbaJeHoVYqHXJWnWalqIXrp5M2bZJecLbA='; script-src 'sha256-BMMwoPVqeuK068VwuGe8OaknJ8erYox43E+/4q/fsNA='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-HbnCuUkf3kbaJeHoVYqHXJWnWalqIXrp5M2bZJecLbA='; script-src 'sha256-TzHvEUwlnORGZqBxs4ggFyU7WDW7Kh6soCZ7C5UN42g='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
@@ -162,7 +162,7 @@
   <button id="quit">Quit</button>
 </footer>
 <script>
-const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['background', 'Still running in the background'], ['finished', 'Finished in the last hour']]
+const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['new', 'Finished since you last looked'], ['background', 'Still running in the background'], ['finished', 'Finished in the last hour']]
 const STATE = { needs: 'Needs you', working: 'Working', background: 'Running in the background', finished: 'Finished' }
 const SHOWN = 8, MANY = 10, FEW = 3, MIN = 60000, QUIET = 5 * MIN, HOUR = 60 * MIN
 const byId = id => document.getElementById(id)
@@ -264,7 +264,7 @@ function spans(one, now) {
 
 const rows = new Map(), opened = new Set()
 // The row that shows its details: undefined until you choose one, null once you closed it.
-let last = null, ids = 0, chosen, open = null, isUnfolded = false
+let last = null, ids = 0, chosen, open = null, auto = null, isUnfolded = false
 
 function makeAgent() {
   const parts = { light: el('i'), title: el('span', 'cut'), about: el('span', 'about cut'), time: el('span', 'time num') }
@@ -423,25 +423,30 @@ function render(data) {
   set(byId('empty'), 'hidden', !!sessions.length)
   const isMany = sessions.length >= MANY
   set(list, 'className', isMany ? 'many' : sessions.length <= FEW ? 'few' : '')
-  const rest = sessions.filter(one => one.group === 'background' || one.group === 'finished').length
+  const rest = sessions.filter(one => one.group === 'background' || (one.group === 'finished' && !one.isNew)).length
   const isFolded = isMany && rest > 0
   put(fold, isFolded ? plural(rest, 'quiet session') : '')
   set(fold, 'ariaExpanded', String(isUnfolded))
   const draw = () => {
     const nodes = keep(rows, sessions, makeRow, (row, one) => updateRow(row, one, now, one.key === open))
     sections.forEach((section, i) => {
-      const mine = nodes.filter(row => row.one.group === GROUPS[i][0])
+      // Behind the button goes only what you have already seen.
+      const mine = nodes.filter(({ one }) => (isMany && one.isNew ? 'new' : one.group) === GROUPS[i][0])
       place(section.lastElementChild, mine)
-      set(section, 'hidden', !mine.length || (i > 1 && isFolded && !isUnfolded))
+      set(section, 'hidden', !mine.length || (i > 2 && isFolded && !isUnfolded))
     })
   }
   // Until you choose, the first session with agents at work shows them, if all still fits then.
   // With a few sessions there is room for the details of the first one in any case.
+  // While you look, it stays that one until it starts or stops to work.
   const first = sessions.find(one => one.group === 'working' && one.agents.length) || (sessions.length <= FEW ? sessions[0] : null)
-  open = chosen !== undefined ? chosen : first ? first.key : null
+  const kept = auto && auto.lookedAt === data.lookedAt && sessions.find(one => one.key === auto.key && one.group === auto.group)
+  const pick = kept || first
+  auto = pick ? { key: pick.key, group: pick.group, lookedAt: data.lookedAt } : null
+  open = chosen !== undefined ? chosen : pick ? pick.key : null
   draw()
-  if (chosen === undefined && open !== null && list.scrollHeight > list.clientHeight) {
-    open = null
+  if (chosen === undefined && !kept && open !== null && list.scrollHeight > list.clientHeight) {
+    auto = open = null
     draw()
   }
   byId('notify').checked = !!data.notifies

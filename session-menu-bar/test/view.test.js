@@ -182,7 +182,7 @@ view('what needs you comes first: the one that holds the most agents, then the o
     session('holds 2', { group: 'needs', at: NOW, agents: [agent('a'), agent('b')] }),
   ])
   assert.deepEqual(await page.locator('.toggle').allTextContents(), ['holds 2', 'holds 1', 'waits 30', 'waits 3', 'young', 'old', 'background', 'finished'].map(key => 'Title ' + key))
-  assert.deepEqual(await page.locator('section > h2').allTextContents(), ['Needs you', 'Working', 'Still running in the background', 'Finished in the last hour'])
+  assert.deepEqual(await page.locator('section > h2').allTextContents(), ['Needs you', 'Working', 'Finished since you last looked', 'Still running in the background', 'Finished in the last hour'])
   assert.ok(await page.locator('section > h2').first().evaluate(one => one.offsetWidth <= 1 && one.offsetHeight <= 1), 'the headings are for screen readers alone')
 })
 
@@ -383,6 +383,38 @@ view('what finished since you last looked stands out', async page => {
     await show(page, sessions, { lookedAt })
     assert.deepEqual([await page.locator('#news').isVisible(), await page.locator('.row.new, .finished .l2:visible').count()], [false, 0])
   }
+})
+
+view('with 10 or more sessions, what finished since you last looked is not hidden behind the button', async page => {
+  const shown = () => page.locator('.background:visible .toggle, .finished:visible .toggle').allTextContents()
+  await show(page, many, { lookedAt: NOW - 5 * MIN })
+  assert.equal(await page.locator('#news').innerText(), '1 finished since you last looked')
+  assert.deepEqual(await shown(), ['Title s3'])
+  const fold = page.getByRole('button', { name: '13 quiet sessions' })
+  assert.ok((await row(page, 'Title s3').boundingBox()).y < (await fold.boundingBox()).y)
+  await fold.click()
+  assert.equal((await shown()).length, 14)
+  // When all that is quiet is new, there is nothing to hide.
+  await show(page, many.filter(one => one.group !== 'background'), { lookedAt: NOW - 60 * MIN })
+  assert.equal(await page.locator('#fold:visible').count(), 0)
+  assert.equal((await shown()).length, 7)
+})
+
+view('what opened by itself stays open while you look', async page => {
+  const a = session('a', { agents: [agent('x')], startedAt: NOW - 9 * MIN }), b = session('b', { agents: [agent('y')] })
+  const others = [session('c', { group: 'finished' }), session('d', { group: 'needs' })]
+  await show(page, [a, ...others], { lookedAt: 1 })
+  assert.deepEqual(await opened(page), ['Title a'])
+  await show(page, [a, b, ...others], { lookedAt: 1 })
+  assert.deepEqual(await opened(page), ['Title a'], 'also when a younger one gets agents')
+  await show(page, [{ ...a, agents: [] }, b, ...others], { lookedAt: 1 })
+  assert.deepEqual(await opened(page), ['Title a'], 'also when its agents are gone')
+  const more = Array.from({ length: 8 }, (_, i) => agent('m' + i)), rows = Array.from({ length: 5 }, (_, i) => session('e' + i, { doing: 'Something' }))
+  await show(page, [{ ...a, agents: more }, b, ...others, ...rows], { lookedAt: 1 })
+  assert.ok(await overflow(page) > 0)
+  assert.deepEqual(await opened(page), ['Title a'], 'also when not all fits any more')
+  await show(page, [a, b, ...others], { lookedAt: 2 })
+  assert.deepEqual(await opened(page), ['Title b'], 'chosen again when you look the next time')
 })
 
 view('12 agents in a session: those at work come first, the rest opens and stays open', async page => {
