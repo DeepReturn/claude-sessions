@@ -43,6 +43,7 @@ for _ in $(seq 60); do
   sleep 1
 done
 [ -s "$CLAUDE_SESSIONS_DUMP" ] || { echo "The app drew no menu within 60 s:" >&2; cat "$TEMP/app.log" >&2; exit 1; }
+echo >> "$CLAUDE_SESSIONS_DUMP" # The app ends the file without a line break.
 cat "$CLAUDE_SESSIONS_DUMP"
 
 # Running times can differ by a minute on a slow Mac, so they are left out.
@@ -63,3 +64,37 @@ Quit Claude Sessions
 MENU
 diff "$TEMP/expected.txt" "$TEMP/got.txt"
 echo "The menu is right."
+
+# What the menu entries do, in the same script without the app around it. Finder stands in
+# for a session in a terminal, because it always runs and has a Dock icon.
+unset CLAUDE_SESSIONS_DUMP
+FINDER=$(pgrep -x Finder | head -1)
+echo "{\"pid\": $FINDER, \"sessionId\": \"cli-finder\", \"cwd\": \"/x/shop\", \"name\": \"In a terminal\", \"status\": \"busy\", \"statusUpdatedAt\": $NOW}" > "$LIVE/finder.json"
+{
+  sed 's/^function run()/function start()/' sessions.js
+  cat <<'JS'
+function run() {
+  $.NSApplication.sharedApplication
+  start()
+  const find = text => {
+    for (let i = 0; i < menu.numberOfItems; i++) if (ObjC.unwrap(menu.itemAtIndex(i).title).startsWith(text)) return i
+  }
+  const got = ['opens ' + ObjC.unwrap(menu.itemAtIndex(find('In a terminal')).representedObject)]
+  for (let i = 0; i < 2; i++) {
+    menu.performActionForItemAtIndex(find('Notify me'))
+    refresh()
+    got.push('notify ' + notifies() + ' ' + menu.itemAtIndex(find('Notify me')).state)
+  }
+  app.displayNotification('This is a test.', { withTitle: 'Claude Sessions' })
+  return got.join('\n')
+}
+JS
+} > "$TEMP/actions.js"
+osascript -l JavaScript "$TEMP/actions.js" > "$TEMP/got.txt"
+cat > "$TEMP/expected.txt" <<'ACTIONS'
+opens /System/Library/CoreServices/Finder.app
+notify true 1
+notify false 0
+ACTIONS
+diff "$TEMP/expected.txt" "$TEMP/got.txt"
+echo "The menu entries work."
