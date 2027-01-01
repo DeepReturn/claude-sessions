@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-HbnCuUkf3kbaJeHoVYqHXJWnWalqIXrp5M2bZJecLbA='; script-src 'sha256-TzHvEUwlnORGZqBxs4ggFyU7WDW7Kh6soCZ7C5UN42g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-lCi5pCKy0YoCrGEnOoh5o3V5c7XT7ozsbnKF3ZDy6oo='; script-src 'sha256-TzHvEUwlnORGZqBxs4ggFyU7WDW7Kh6soCZ7C5UN42g='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
@@ -99,7 +99,8 @@
   .strip { position: relative; height: 3px; margin-top: 3px; border-radius: 2px; overflow: hidden }
   .strip i { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--idle) }
   .strip .working { background: var(--live) }
-  .strip .needs { background: var(--need) }
+  /* Waiting is broken into dashes: at this height its color alone is not told from working. */
+  .strip .needs { background: repeating-linear-gradient(90deg, var(--need) 0 3px, transparent 3px 5px) }
 
   .details { padding: 0 16px 7px 36px; font-size: 12px }
   .details p { line-height: 1.34 }
