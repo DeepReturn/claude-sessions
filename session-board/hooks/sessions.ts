@@ -1,6 +1,8 @@
 import type { Agent, Group, Row } from '../types'
 
-const RECENT_MS = 10 * 60_000
+const RECENT_MS = 60 * 60_000
+const QUIET_MS = 5 * 60_000
+const MOST_AGENTS = 5
 const LINK_START = 'claude://claude.ai/'
 
 // Most urgent first: a session that two sources place differently goes in the first.
@@ -8,7 +10,7 @@ export const GROUPS: { id: Group; title: string; color: 'warning' | 'claude' | '
   { id: 'needs', title: 'Needs you', color: 'warning' },
   { id: 'working', title: 'Working', color: 'claude' },
   { id: 'background', title: 'Still running in the background', color: 'claude' },
-  { id: 'finished', title: 'Finished in the last 10 min', color: 'success' },
+  { id: 'finished', title: 'Finished in the last hour', color: 'success' },
 ]
 
 type Fields = Record<string, unknown>
@@ -36,7 +38,9 @@ const toAgent = (one: Fields): Agent => ({
   title: textOf(one.title) || 'Agent',
   type: textOf(one.type),
   doing: textOf(one.doing),
+  trouble: textOf(one.trouble),
   startedAt: numberOf(one.startedAt),
+  at: numberOf(one.at),
   isWorking: one.isWorking === true,
 })
 
@@ -55,12 +59,14 @@ const fromCollected = (one: Fields): Row | undefined => {
     branch: textOf(one.branch),
     where: one.where === 'Claude app' ? '' : textOf(one.where),
     model: textOf(one.model),
-    contextTokens: numberOf(one.contextTokens),
     isFailed: false,
     at: numberOf(one.at),
     startedAt: numberOf(one.startedAt),
+    lastAt: numberOf(one.lastAt),
     question: textOf(one.question, 160),
     doing: textOf(one.doing),
+    trouble: textOf(one.trouble),
+    said: textOf(one.said),
     agents: fieldsOf(one.agents).map(toAgent),
     link: /^local_[\w-]+$/.test(opens) ? `${LINK_START}epitaxy/${opens}` : '',
     app: opens.startsWith('/') ? opens : '',
@@ -82,7 +88,7 @@ const fromListed = (one: Fields, found: Row | undefined, now: number): Row | und
   if (!id || !group) return undefined
 
   return {
-    branch: '', where: '', model: '', contextTokens: 0, startedAt: 0, question: '', doing: '', agents: [],
+    branch: '', where: '', model: '', startedAt: 0, lastAt: 0, question: '', doing: '', trouble: '', said: '', agents: [],
     ...found,
     id,
     group,
@@ -95,11 +101,22 @@ const fromListed = (one: Fields, found: Row | undefined, now: number): Row | und
   }
 }
 
+export const workingAgents = (row: Row) => row.agents.filter(agent => agent.isWorking)
+
+const groupIndex = (row: Row) => GROUPS.findIndex(({ id }) => id === row.group)
+// Who needs you: first the one that holds the most agents up, then the one that waits longest.
+// The others: the latest first.
+const byUrgency = (a: Row, b: Row) => {
+  if (a.group !== b.group) return groupIndex(a) - groupIndex(b)
+  if (a.group !== 'needs') return b.at - a.at
+  return workingAgents(b).length - workingAgents(a).length || a.at - b.at
+}
+
 export const merge = (listed: Fields[], collected: Fields[], now: number): Row[] => {
   const found = new Map(collected.flatMap(one => fromCollected(one) ?? []).map(row => [row.id, row]))
   const rows = listed.flatMap(one => fromListed(one, found.get(String(one.sessionId)), now) ?? [])
   for (const row of rows) found.delete(row.id)
-  return [...rows, ...found.values()].sort((a, b) => b.at - a.at)
+  return [...rows, ...found.values()].sort(byUrgency)
 }
 
 /** What `open` may be given for this session, or ''. */
@@ -116,13 +133,38 @@ const since = (at: number, now: number) => (at ? span(now - at) : '')
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const joined = (...parts: string[]) => parts.filter(Boolean).join(' · ')
 
-export const workingAgents = (row: Row) => row.agents.filter(agent => agent.isWorking)
+const quiet = (lastAt: number, now: number) =>
+  lastAt > 0 && now - lastAt > QUIET_MS ? `quiet ${span(now - lastAt)}` : ''
+/** 'quiet 9 min' for one at work that wrote nothing for a while, else ''. Said instead of its time. */
+export const agentQuiet = (agent: Agent, now: number) => (agent.isWorking ? quiet(agent.at, now) : '')
+/** A session waiting for its agents writes nothing itself, so it isn't quiet while they work. */
+export const rowQuiet = (row: Row, now: number) =>
+  row.group === 'working' && workingAgents(row).length === 0 ? quiet(row.lastAt, now) : ''
+
+/** The working agents to show, and how many more there are. Those with a warning are never left out first. */
+export const shownAgents = (row: Row, now: number): { shown: Agent[]; more: number } => {
+  const working = workingAgents(row)
+  if (working.length <= MOST_AGENTS) return { shown: working, more: 0 }
+  const hasWarning = (agent: Agent) => agent.trouble !== '' || agentQuiet(agent, now) !== ''
+  const shown = [...working.filter(hasWarning), ...working.filter(agent => !hasWarning(agent))].slice(0, MOST_AGENTS)
+  return { shown, more: working.length - MOST_AGENTS }
+}
+export const moreAgents = (more: number) => `${more} more ${more === 1 ? 'agent' : 'agents'}`
+
 export const agentTime = (agent: Agent, now: number) => since(agent.startedAt, now)
 /** How long it works or, for the others, how long ago it stopped. */
 export const rowTime = (row: Row, now: number) =>
   since((row.group === 'working' && row.startedAt) || row.at, now)
+/** Branch and model, for the sessions you may act on. */
 export const detailOf = (row: Row) =>
-  joined(row.branch, row.where, row.model, row.contextTokens ? `${Math.round(row.contextTokens / 1000)}k tokens` : '')
+  row.group === 'needs' || row.group === 'working' ? joined(row.branch, row.where, row.model) : ''
+/** What it asks; a session that needs you without a question waits for your reply. */
+export const askOf = (row: Row) =>
+  row.question || (row.group === 'needs' && !row.isFailed ? 'Waiting for your reply' : '')
+/** What a working session does; trouble is said instead. */
+export const doingOf = (row: Row) => (row.group === 'working' ? row.trouble || row.doing : '')
+/** The last thing a finished session said. */
+export const saidOf = (row: Row) => (row.group === 'finished' ? row.said : '')
 
 /** The two lines at the top. A working session counts as one agent, beside those it started. */
 export const headlineOf = (rows: Row[]): { headline: string; summary: string } => {
@@ -150,10 +192,14 @@ export const asText = (rows: Row[], now: number) => {
   const groups = GROUPS.flatMap(group => {
     const mine = rows.filter(row => row.group === group.id)
     if (mine.length === 0) return []
-    return ['', group.title, ...mine.flatMap(row => [
-      `- ${line(row.title, [row.project, rowTime(row, now), row.isFailed ? 'failed' : ''], row.question || (row.group === 'working' ? row.doing : ''))}`,
-      ...workingAgents(row).map(agent => `  - ${line(agent.title, [agent.type, agentTime(agent, now)], agent.doing)}`),
-    ])]
+    return ['', group.title, ...mine.flatMap(row => {
+      const { shown, more } = shownAgents(row, now)
+      return [
+        `- ${line(row.title, [row.project, rowQuiet(row, now) || rowTime(row, now), row.isFailed ? 'failed' : ''], askOf(row) || doingOf(row) || saidOf(row))}`,
+        ...shown.map(agent => `  - ${line(agent.title, [agent.type, agentQuiet(agent, now) || agentTime(agent, now)], agent.trouble || agent.doing)}`),
+        ...(more > 0 ? [`  - ${moreAgents(more)}`] : []),
+      ]
+    })]
   })
   return [headline, summary, ...groups].filter((one, i) => one !== '' || i > 1).join('\n')
 }

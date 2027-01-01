@@ -4,7 +4,11 @@ export type Agent = {
   title: string
   type: string
   doing: string
+  /** What goes wrong, such as 'The last 3 steps failed'. */
+  trouble: string
   startedAt: number
+  /** Its last entry. */
+  at: number
   isWorking: boolean
 }
 
@@ -18,14 +22,19 @@ export type Row = {
   /** The app it runs in; empty for the Claude app. */
   where: string
   model: string
-  contextTokens: number
   isFailed: boolean
   /** Last activity; for 'needs', since when it waits. */
   at: number
   /** Start of the running turn. */
   startedAt: number
+  /** Its own last entry, not its agents'. Only from collect.js. */
+  lastAt: number
   question: string
   doing: string
+  /** What goes wrong, such as 'The last 3 steps failed'. */
+  trouble: string
+  /** The last thing Claude said in it. */
+  said: string
   agents: Agent[]
   /** As the app's list gave it, so check it before opening. */
   link: string
