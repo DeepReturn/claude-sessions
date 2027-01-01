@@ -1,6 +1,11 @@
 #!/bin/bash
 # Builds "Claude Sessions.app" into ~/Applications with what macOS ships.
 set -e
+# The menu's section headings need macOS 14.
+if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
+  echo "Claude Sessions needs macOS 14 or later. This Mac has $(sw_vers -productVersion)." >&2
+  exit 1
+fi
 cd "$(dirname "$0")"
 APP="$HOME/Applications/Claude Sessions.app"; TMP=$(mktemp -d); trap 'rm -r "$TMP"' EXIT
 osacompile -l JavaScript -s -o "$TMP/a.app" sessions.js

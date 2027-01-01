@@ -1,5 +1,7 @@
 # Claude Sessions
 
+[![Checks](https://github.com/DeepReturn/claude-sessions/actions/workflows/checks.yml/badge.svg)](https://github.com/DeepReturn/claude-sessions/actions/workflows/checks.yml)
+
 See which Claude Code sessions need you, which are working, and which finished in the last 10 minutes.
 
 | Menu bar app | Panel in the Claude desktop app |
@@ -19,9 +21,8 @@ Unofficial. Not made or supported by Anthropic.
 
 ## Requirements
 
-- macOS. Tested only on 26.0.1 with Apple silicon.
-- The Claude desktop app
-- For the panel: Claude Code 2.1.286 or later in the desktop app. Enter `/status` in a session to see yours. Installing it from GitHub also needs git.
+- For the menu bar app: macOS 14 or later. Used daily only on 26.0.1 with Apple silicon.
+- For the panel: the Claude desktop app on macOS, with Claude Code 2.1.299 or later. Enter `/status` in a session to see yours. Installing it from GitHub also needs git.
 
 ## Menu bar app
 
@@ -35,7 +36,9 @@ It downloads the source, builds `Claude Sessions.app` on your Mac, puts it in `~
 
 You can read [install.sh](install.sh) first. To build from a copy you already have, run `bash session-menu-bar/build.sh`.
 
-The number next to the icon is how many sessions need you or, if none do, how many are running. Click a session to open it in Claude.
+The number next to the icon is how many sessions need you or, if none do, how many are running. Click a session to open it in Claude. A session you started in a terminal or an editor has no link, so a click brings that app to the front instead. Inside tmux or over SSH the app can't be found, and the session is gray.
+
+**Notify me when a session needs me**, in the same menu, is off at first. Switch it on and macOS asks whether Claude Sessions may send notifications. You then get one each time a session starts waiting for you.
 
 **Still running in the background** lists sessions whose turn has ended while a command or an agent they started is still going. A forgotten preview server shows up here too, until it is stopped.
 
@@ -66,12 +69,12 @@ claude plugin marketplace remove claude-sessions
 
 ## What it reads
 
-The menu bar app sends nothing and doesn't change your Claude files. It reads two folders:
+The menu bar app sends nothing and doesn't change your Claude files. The only thing it stores is whether notifications are on. It reads two folders:
 
 - `~/.claude/sessions`
 - `~/Library/Application Support/Claude/claude-code-sessions`
 
-To find background work, it also looks at the list of running processes (`ps`) and at when agent files in `~/.claude/projects` last changed. It doesn't open those files.
+To find background work and the app a session runs in, it also looks at the list of running processes (`ps`) and at when agent files in `~/.claude/projects` last changed. It doesn't open those files.
 
 The panel asks the desktop app for its session list. It opens a session with the macOS `open` command.
 
@@ -85,9 +88,16 @@ The panel asks the desktop app for its session list. It opens a session with the
 ## Development
 
 ```bash
+# Menu bar app: the logic, with Node 22 or later on any system
+node --test session-menu-bar/test/*.test.js
+# Menu bar app: build and start the real one with made-up sessions, on a Mac
+bash session-menu-bar/test/app.sh
+# Panel
 claude plugin validate session-board
 claude plugin test session-board
 ```
+
+GitHub runs all of these on every pull request, and weekly to notice when a Claude Code update breaks the panel.
 
 Running the panel from this folder creates `session-board/.claude-plugin/types/`. Those files can list your private connectors. Git ignores them, and they should never be committed.
 

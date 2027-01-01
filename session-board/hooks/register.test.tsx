@@ -106,6 +106,34 @@ test('refreshes while shown, rests while hidden, and keeps the last list when a 
   await ui.unmount()
 })
 
+test('marks a failed session, and opens nothing but Claude links', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const list = [{ ...one('a', 'failed', 1), link: 'https://example.com/' }]
+  let opens = 0
+  const toasts: string[] = []
+  on('mcp.call', () => ({
+    value: { content: [{ type: 'text', text: JSON.stringify(list) }], isError: false },
+  }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('process.run', () => {
+    opens++
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('command.run', () => ({ text: '' }))
+
+  await $.command.run(COMMAND)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /a-repo · 1 min · failed/ })).toBeDefined()
+  await ui.press({ key: 'a' })
+  expect(opens).toBe(0)
+  expect(toasts.length).toBe(1)
+  await ui.unmount()
+})
+
 test('stays closed in a terminal session', async ($, on) => {
   let opens = 0
   mock.clock(on, { now: NOW })
