@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <!-- The hashes are those of the style and the script below. After a change to either, view.test.js prints the new ones. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-lCi5pCKy0YoCrGEnOoh5o3V5c7XT7ozsbnKF3ZDy6oo='; script-src 'sha256-TzHvEUwlnORGZqBxs4ggFyU7WDW7Kh6soCZ7C5UN42g='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-a9xiPt3XVNRcREDVTTb0cOH9ZX3O8jBW3mwaDqMIGjo='; script-src 'sha256-uopJ3JnPqbRZI+mnNTd4hLbzeW5VHS1TKAdIUsHav2A='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width">
 <title>Claude Sessions</title>
 <style>
   :root {
     color-scheme: light dark;
     --ground: #f7f6f3; --card: #fff; --edge: #00000014; --ink: #24211d; --soft: #665f57; --idle: #00000024;
-    --live: #b04722; --need: #855600; --need-ground: #fff3d6; --need-edge: #e9c97a; --done: #3c7a4b;
+    --live: #b04722; --need: #855600; --need-ground: #fff3d6; --need-edge: #e9c97a; --done: #3c7a4b; --done-pip: #528f61;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --ground: #211f1d; --card: #2d2a27; --edge: #ffffff14; --ink: #f1ede6; --soft: #b0a89e; --idle: #ffffff2b;
-      --live: #ee8a62; --need: #f2c35c; --need-ground: #3a301b; --need-edge: #6b5526; --done: #7cc08d;
+      --live: #ee8a62; --need: #f2c35c; --need-ground: #3a301b; --need-edge: #6b5526; --done: #7cc08d; --done-pip: #5f9a6e;
     }
   }
   * { box-sizing: border-box; margin: 0 }
@@ -50,7 +50,8 @@
   .light.finished { border: solid var(--done); border-width: 0 2px 2px 0; border-radius: 0; transform: translateY(-1px) rotate(45deg) scale(.6, 1) }
   /* One pip for each agent. */
   .pip { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--live) }
-  .pip.done { background: var(--done); opacity: .55 }
+  /* A done one is calmer than one at work, and still 3:1 against every ground it lies on. */
+  .pip.done { background: var(--done-pip) }
   .pip.warn { background: var(--need); border-radius: 1px; transform: rotate(45deg) }
   @media (prefers-reduced-motion: no-preference) {
     .light.working, .pip.working { animation: breathe 2.4s ease-in-out infinite }
@@ -483,6 +484,22 @@ addEventListener('keydown', event => {
     send('open', row.one.opens)
   } else return
   event.preventDefault()
+})
+// What is cut off can be read in full under the pointer. The title is there only while the pointer
+// is, so nothing changes in a render and a screen reader doesn't hear the same text twice.
+// The title of a session covers all of its head, so it speaks for the cut lines beside it too.
+const isCut = one => one.scrollWidth > one.clientWidth || one.scrollHeight > one.clientHeight + 1
+addEventListener('mouseover', event => {
+  const at = event.target.closest('.cut')
+  if (!at) return
+  const parts = at.classList.contains('toggle') ? [at, ...at.closest('.head').querySelectorAll('.facts, .doing')] : [at]
+  const full = parts.filter(isCut).map(one => one.facts ? one.facts.replaceAll('\n', ' · ') : one.textContent).join('\n')
+  if (full) at.title = full
+  else at.removeAttribute('title')
+})
+addEventListener('mouseout', event => {
+  const at = event.target.closest('.cut')
+  if (at && !at.contains(event.relatedTarget)) at.removeAttribute('title')
 })
 byId('notify').onchange = event => send('notify', event.target.checked)
 byId('quit').onclick = () => send('quit')
