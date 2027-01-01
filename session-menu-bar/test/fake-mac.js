@@ -43,7 +43,7 @@ function fakeMac(now) {
     deepUnwrap: one => ObjC.unwrap(one),
     registerSubclass: spec => {
       mac.methods = spec.methods
-      $[spec.name] = { alloc: { init: {} } }
+      $[spec.name] = { alloc: { init: { performSelectorWithObjectAfterDelay: name => call(name) } } }
     },
   }
   const call = (name, ...args) => mac.methods[name].implementation(...args)

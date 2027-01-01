@@ -17,13 +17,15 @@ ObjC.registerSubclass({
         // The buttons and keys that are down now, as the current event can already be another one.
         const isRight = (Number($.NSEvent.pressedMouseButtons) & 2) !== 0
           || (Number($.NSEvent.modifierFlags) & $.NSEventModifierFlagControl) !== 0 || wasRight()
-        if (isRight) showQuitMenu()
+        // Only once this press is over: the menu would take its end, and the icon the next press.
+        if (isRight) target.performSelectorWithObjectAfterDelay('showQuitMenu:', $(), 0)
         else if (popover.isShown) popover.close
         // The press that closes the popover also arrives here, and must not open it again.
         else if (Date.now() - closedAt > 200) openOverview()
       },
     },
     'popoverWillClose:': { types: ['void', ['id']], implementation: _ => { closedAt = Date.now() } },
+    'showQuitMenu:': { types: ['void', ['id']], implementation: _ => showQuitMenu() },
     'quitApp:': { types: ['void', ['id']], implementation: _ => quit() },
     'userContentController:didReceiveScriptMessage:': {
       types: ['void', ['id', 'id']],

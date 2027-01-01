@@ -4,10 +4,7 @@ cd "$(dirname "$0")/.." || exit 1
 OUT=$1; mkdir -p "$OUT"
 REAL=$HOME
 export HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home"
-cp app.js "$OUT/app.js.saved"
-sed -i '' "s/^        if (isRight) showQuitMenu/        console.log('press', isRight, Number(\$.NSEvent.pressedMouseButtons), \$.NSApplication.sharedApplication.currentEvent.isNil() ? 'nil' : Number(\$.NSApplication.sharedApplication.currentEvent.type))\n&/" app.js
 bash build.sh
-cp "$OUT/app.js.saved" app.js
 mkdir -p "$HOME/.claude/sessions"
 F=$(pgrep -x Finder | head -1)
 echo "{\"pid\": $F, \"sessionId\": \"cli-f\", \"cwd\": \"/x/shop\", \"name\": \"Evil </script><b>title\", \"status\": \"busy\", \"statusUpdatedAt\": $(($(date +%s)*1000))}" > "$HOME/.claude/sessions/f.json"
@@ -86,7 +83,8 @@ osascript -e 'tell application "System Events" to tell appearance preferences to
 sleep 2; open "$HOME/Applications/Claude Sessions.app"; sleep 3; see 8-reopen-dark
 pgrep -fl 'applet|WebContent' ; ps -o rss= -p "$APP"
 act key 53; sleep 1
-act right $X $Y; sleep 1; act key 125; act key 36; sleep 2
+act click $X $Y; sleep 1; see 9-open-again; act key 53; sleep 1
+act right $X $Y; sleep 1; see 10-right-again; act key 125; sleep 0.3; act key 36; sleep 2
 if kill -0 "$APP" 2>/dev/null; then echo "QUIT FAILED"; kill "$APP"; else echo "quit worked"; fi
 cat "$OUT/app.log"
 ls "$OUT/home" "$OUT/home/Library" "$REAL/Library/WebKit" 2>&1
