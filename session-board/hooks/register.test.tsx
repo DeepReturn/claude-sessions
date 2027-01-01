@@ -352,6 +352,7 @@ const shown = async (ui: { findAll: (query: { type: string }) => Promise<{ text:
 
 test('puts first who holds the most agents up, then who waits longest', async ($, on) => {
   mock.clock(on, { now: NOW })
+  on('command.run', { command: 'probe' }, () => ({ text: 'x', isTextDisplayOnly: true as const }))
   engine(on, {
     surface: 'terminal',
     list: [one('listed', 'needs_input', 20)],
@@ -366,6 +367,9 @@ test('puts first who holds the most agents up, then who waits longest', async ($
   })
 
   const answer = await $.command.run(COMMAND)
+  // It quotes other sessions, so it is not for Claude in this one. Claude Code 2.1.299 drops that mark from any answer.
+  const probe = await $.command.run({ ...COMMAND, command: 'probe' })
+  expect(answer.isTextDisplayOnly).toBe(probe.isTextDisplayOnly)
   expect((answer.text ?? '').split('\n').filter(line => line.startsWith('- '))).toEqual([
     '- Holds two (web-shop, 2 min ago): Waiting for your reply',
     '- Holds one (web-shop, 30 min ago): Waiting for your reply',

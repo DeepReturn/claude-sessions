@@ -88,7 +88,7 @@ Both parts send nothing and don't change your Claude files. The only thing the m
 
 The panel also asks the desktop app for its session list. Clicks use the macOS `open` command.
 
-In a terminal, the answer to `/sessions` becomes part of that conversation, so Claude can read it.
+In a terminal, the answer to `/sessions` is for you alone: Claude in that conversation doesn't get to read it. Older versions of Claude Code don't know that distinction, so there Claude can read it.
 
 ## Limits
 

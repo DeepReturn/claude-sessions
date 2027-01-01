@@ -88,7 +88,8 @@ export const register: Register = on => {
     if ((await $.session.surfaces()).includes('terminal')) {
       await refresh($)
       const { rows, readAt, problem } = await read($, board)
-      return { text: problem ? `Couldn't read your sessions: ${problem}` : asText(rows, readAt) }
+      // It quotes other sessions, so it is for the person alone and not for Claude in this one.
+      return { text: problem ? `Couldn't read your sessions: ${problem}` : asText(rows, readAt), isTextDisplayOnly: true }
     }
 
     await $.ui.open({ id: PANE, title: TITLE })
