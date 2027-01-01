@@ -108,9 +108,22 @@ function run() {
   const opened = []
   const open = openSession
   openSession = id => { opened.push(id); open(id) }
+  const seen = []
+  const receiveAll = receive
+  receive = message => (message && message.name === 'probe' ? seen.push(message.value) : receiveAll(message))
   const got = ['loads ' + wait(() => isLoaded)]
   try {
+    const first = front()
     openOverview()
+    inPage("webkit.messageHandlers.app.postMessage({ name: 'close' })")
+    got.push('closes ' + wait(() => !popover.isShown), 'gives back ' + wait(() => front() === first))
+    openOverview()
+    inPage('isOld = true')
+    web.reload
+    got.push('survives a reload ' + wait(() => {
+      inPage("webkit.messageHandlers.app.postMessage({ name: 'probe', value: typeof render + (window.isOld ? ' old' : '') })")
+      return seen.includes('function')
+    }))
     got.push('shows ' + popover.isShown)
     for (const isOn of [true, false]) {
       inPage("document.getElementById('notify').click()")
@@ -131,6 +144,9 @@ JS
 OVERVIEW_PAGE="$PWD/view/overview.html" osascript -l JavaScript "$TEMP/actions.js" > "$TEMP/got.txt"
 cat > "$TEMP/expected.txt" <<'ACTIONS'
 loads true
+closes true
+gives back true
+survives a reload true
 shows true
 notify true true
 notify false true
