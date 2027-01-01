@@ -282,20 +282,26 @@ test('keeps the last list and says so when the sessions cannot be read', () => {
   assert.equal(mac.page.problem, '')
 })
 
-test('the page leads nowhere, and loads again when macOS ended its process', () => {
+test('the page leads nowhere, and loads again after a reload or when macOS ended its process', () => {
   const mac = fakeMac(NOW)
+  const start = navigation => mac.call('webView:didStartProvisionalNavigation:', null, navigation)
+  const finish = navigation => mac.call('webView:didFinishNavigation:', null, navigation)
   mac.run()
-  // A reload, for example.
-  mac.loaded = ''
-  mac.call('webView:didStartProvisionalNavigation:')
+  const other = { isNil: () => false, isEqual: one => one === other }
+  mac.loaded = mac.page = ''
+  start(other)
   assert.equal(mac.loaded, mac.pageText)
-  mac.call('webView:didFinishNavigation:')
+  // The end of the other load can still arrive, and must not count as the end of ours.
   mac.loaded = ''
+  finish(other)
+  assert.equal(mac.page, '')
+  start(mac.navigation)
+  assert.equal(mac.loaded, '')
+  finish(mac.navigation)
+  assert.notEqual(mac.page, '')
+
   mac.call('webViewWebContentProcessDidTerminate:')
   assert.equal(mac.loaded, mac.pageText)
-  mac.loaded = ''
-  mac.call('webView:didStartProvisionalNavigation:')
-  assert.equal(mac.loaded, '')
 })
 
 test('quits from the page', () => {

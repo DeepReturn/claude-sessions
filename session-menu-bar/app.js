@@ -34,10 +34,11 @@ ObjC.registerSubclass({
       implementation: (_, message) => receive(ObjC.deepUnwrap(message.body)),
     },
     // The page never leads anywhere else. Whatever loads after it, also a reload, would leave it empty.
-    'webView:didStartProvisionalNavigation:': { types: ['void', ['id', 'id']], implementation: _ => { if (isLoaded) loadPage() } },
+    'webView:didStartProvisionalNavigation:': { types: ['void', ['id', 'id']], implementation: (_, one) => { if (!isOurs(one)) loadPage() } },
     'webView:didFinishNavigation:': {
       types: ['void', ['id', 'id']],
-      implementation: _ => {
+      implementation: (_, one) => {
+        if (!isOurs(one)) return
         isLoaded = true
         if (popover.isShown) draw()
       },
@@ -54,6 +55,8 @@ let before // The app that was in front before the overview opened.
 // callback must be a function, or the app crashes once it is called.
 const ignore = () => {}
 let isLoaded = false
+let loading // The load of the page that we asked for, as WebKit names it.
+const isOurs = one => !one.isNil() && !!loading && !!one.isEqual(loading)
 let closedAt = 0
 let rows = []
 let problem = ''
@@ -162,7 +165,7 @@ function pagePath() { return $.NSBundle.mainBundle.pathForResourceOfType('overvi
 
 function loadPage() {
   isLoaded = false
-  web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), $())
+  loading = web.loadHTMLStringBaseURL($.NSString.stringWithContentsOfFileEncodingError(pagePath(), $.NSUTF8StringEncoding, null), $())
 }
 
 // The menu of a right click in the page would offer Reload.
