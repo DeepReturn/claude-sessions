@@ -9,12 +9,12 @@ async function main() {
   const browser = await chromium.launch()
   const pictures = []
   for (const colorScheme of ['light', 'dark']) {
-    const page = await browser.newPage({ viewport: { width: 420, height: 640 }, deviceScaleFactor: 2, colorScheme })
+    const page = await browser.newPage({ viewport: { width: 420, height: 690 }, deviceScaleFactor: 2, colorScheme })
     await page.goto(pathToFileURL(path.join(__dirname, 'overview.html')).href)
     await page.evaluate(data => render(data), demo(Date.now()))
     pictures.push((await page.screenshot({ animations: 'disabled' })).toString('base64'))
   }
-  const page = await browser.newPage({ viewport: { width: 920, height: 688 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage({ viewport: { width: 920, height: 738 }, deviceScaleFactor: 2 })
   // A gray that both the light and the dark page stand out from, on GitHub's white and on its black.
   await page.setContent(`<style>
     body { margin: 0; padding: 24px; display: inline-flex; gap: 32px; background: #8b8e94 }

@@ -48,9 +48,24 @@ const ran = (stdout = '', exitCode = 0) => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
 
+const LIMITS = '/Users/x/Library/Application Support/Claude Sessions/limits.json'
+
 // Stands for the engine. A source left out fails: the tool isn't there, or osascript isn't.
-const engine = (on: On, sources: { list?: object[]; collected?: object[]; surface?: 'desktop' | 'terminal' }) => {
-  const seen = { opened: [] as string[][], collects: [] as string[], lists: 0, panes: 0, toasts: [] as string[], isShown: true }
+const engine = (on: On, sources: { list?: object[]; collected?: object[]; surface?: 'desktop' | 'terminal'; home?: string; limits?: string }) => {
+  const files: Record<string, string> = sources.limits === undefined ? {} : { [LIMITS]: sources.limits }
+  const seen = {
+    files, opened: [] as string[][], collects: [] as string[], lists: 0, panes: 0, toasts: [] as string[], isShown: true }
+  on('env.get', () => ({ value: sources.home ?? '/Users/x' }))
+  on('fs.read', (_, e) => {
+    const text = files[e.path]
+    if (text === undefined) throw new Error('ENOENT')
+    return { value: text }
+  })
+  on('fs.write', (_, e) => {
+    files[e.path] = e.text
+    return { value: undefined }
+  })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
   on('command.register', () => ({ value: { command: 'sessions' } }))
   on('command.run', () => ({ text: '' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -613,4 +628,54 @@ test('says in a terminal what you asked, the agents in the order they started, a
     '  - Late (builder, 2 min): Editing export.ts',
     '- Update the docs (web-shop, just now)',
   ])
+})
+
+const measured = (...rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]) =>
+  ({ context: { window: 200_000 }, rateLimits, changed: ['rateLimits' as const] })
+const inMin = (minutes: number) => new Date(NOW + minutes * MIN).toISOString()
+
+test('writes the limits that Claude Code tells of for all sessions, and keeps what an answer leaves out', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const seen = engine(on, { limits: 'half {' })
+
+  await $.session.measure(measured({ kind: 'five_hour', percentUsed: 41.6, resetsAt: inMin(130) }, { kind: 'spend_limit', percentUsed: 9 }))
+  await $.session.measure(measured({ kind: 'seven_day', percentUsed: 83, resetsAt: inMin(3000) }))
+  const limits = JSON.parse(seen.files[LIMITS] ?? '')
+  expect(limits).toEqual({
+    five_hour: { percent: 41.6, resetsAt: NOW + 130 * MIN, at: NOW },
+    seven_day: { percent: 83, resetsAt: NOW + 3000 * MIN, at: NOW },
+  })
+  await $.session.measure(measured())
+  expect(JSON.parse(seen.files[LIMITS] ?? '')).toEqual(limits)
+})
+
+test('writes no file where there is no Mac to read it', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const seen = engine(on, { home: '/home/x' })
+  await $.session.measure(measured({ kind: 'five_hour', percentUsed: 41 }))
+  expect(seen.files).toEqual({})
+})
+
+test('shows how much of the limits is used, in the panel and in a terminal', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, {
+    list: [],
+    collected: [],
+    limits: JSON.stringify({ five_hour: { percent: 41.6, resetsAt: NOW + 130 * MIN, at: NOW }, seven_day: { percent: 83, resetsAt: NOW + 3000 * MIN, at: NOW } }),
+  })
+  await $.command.run(COMMAND)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => [t.text, t.props.color ?? ''])
+  expect(texts.slice(2)).toEqual([
+    ['Session limit', ''], ['42% used · resets in 2 h 10 min', ''],
+    ['Weekly limit', ''], ['83% used · resets in 2 days', 'warning'],
+  ])
+  await ui.unmount()
+})
+
+test('says in a terminal that a limit was reset, and leaves out what it cannot read', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  engine(on, { surface: 'terminal', collected: [], limits: JSON.stringify({ five_hour: { percent: 90, resetsAt: NOW - MIN, at: 1 }, seven_day: 'x' }) })
+  const answer = await $.command.run(COMMAND)
+  expect(answer.text).toBe('All quiet\nNothing is running, and nothing needs you.\n\nSession limit: was reset')
 })

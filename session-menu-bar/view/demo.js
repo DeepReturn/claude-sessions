@@ -10,6 +10,7 @@ function demo(now) {
   const session = fields => ({ where: 'Claude app', branch: '', question: '', doing: '', model: 'Opus 5.6', contextTokens: 0, commands: [], agents: [], lastAt: fields.at, ...fields })
   return {
     now, notifies: true, problem: '', lookedAt: ago(10),
+    limits: { five_hour: { percent: 42, resetsAt: now + 130 * MIN, at: now }, seven_day: { percent: 63, resetsAt: now + 3 * 24 * 60 * MIN, at: now } },
     sessions: [
       session({ key: 'local_1', opens: 'local_1', group: 'needs', title: 'Fix login redirect', project: 'web-shop', branch: 'fix/login', at: ago(2), startedAt: ago(26), contextTokens: 88_000,
         question: 'Should old links keep working after the change?', asked: 'After login, send people back to the page they came from', said: 'Two ways to do it. Should old links keep working after the change?',

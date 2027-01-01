@@ -1,12 +1,14 @@
 // Claude Sessions: a menu bar icon that opens an overview of the sessions collect.js finds.
 // The overview is a web page, view/overview.html, which build.sh puts into the app. The
-// only thing the app stores is whether notifications are on.
+// only thing the app stores is whether notifications are on. How much of the limits is used comes
+// from the panel: Claude Code tells it after each answer, and it writes that to a file.
 ObjC.import('WebKit')
 
 const CHECK_S = 5
 const NOTIFY = 'notifyWhenNeeded'
 const WIDTH = 420
-const HEIGHT = 640
+const HEIGHT = 690
+const LIMITS = HOME + '/Library/Application Support/Claude Sessions/limits.json'
 const HISTORY_MS = 60 * 60000
 const ASLEEP_MS = 2 * 60000 // Two looks further apart than this: the Mac was asleep in between.
 
@@ -62,6 +64,7 @@ const isOurs = one => !one.isNil() && !!loading && !!one.isEqual(loading)
 let closedAt = 0
 let rows = []
 let problem = ''
+let limits = null // As last read. The file can be half written at the moment of a look.
 let known // The sessions that needed you at the last look; unset before the first.
 let missed = [] // Those of them that were not listed at the last look.
 // For the timeline, and only in memory. Key of a session: [{ group, at }], oldest first, with
@@ -172,7 +175,8 @@ function look() {
 function draw() {
   // The data becomes part of a script, so nothing in it may end the script.
   const sessions = rows.map(row => ({ ...row, history: histories.get(row.key) }))
-  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, lookedAt, sessions })
+  limits = readJson(LIMITS) || limits
+  const data = JSON.stringify({ now: Date.now(), notifies: notifies(), problem, lookedAt, limits, sessions })
     .replace(/[<\u2028\u2029]/g, one => '\\u' + one.charCodeAt(0).toString(16).padStart(4, '0'))
   web.evaluateJavaScriptCompletionHandler('render(' + data + ')', ignore)
 }

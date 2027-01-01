@@ -3,8 +3,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agent, Board, Row } from '../types'
 import {
-  agentQuiet, agentTime, askedOf, askOf, asText, detailOf, doingOf, GROUPS, headlineOf, merge, moreAgents, parseSessions,
-  rowQuiet, rowTime, saidOf, shownAgents, targetOf, workingAgents,
+  agentQuiet, agentTime, askedOf, askOf, asText, detailOf, doingOf, GROUPS, headlineOf, limitsOf, merge, moreAgents, parseLimits,
+  parseSessions, rowQuiet, rowTime, saidOf, shownAgents, targetOf, withReadings, workingAgents,
 } from './sessions'
 
 const PANE = 'session-board'
@@ -15,9 +15,9 @@ const CHECK_MS = 5_000
 const REFRESH_MS = 15_000
 const COLLECT_TIMEOUT_MS = 10_000
 
-const EMPTY: Board = { rows: [], readAt: 0, isPartial: false, problem: '' }
+const EMPTY: Board = { rows: [], limits: {}, readAt: 0, isPartial: false, problem: '' }
 const board = atom({ plugin: 'session-board', key: 'board' } as const, EMPTY, {
-  shape: 'board-3',
+  shape: 'board-4',
 })
 
 // The desktop app's own list: also has cloud sessions, failures and links.
@@ -38,6 +38,18 @@ const collect = async ($: EngineInterface) => {
   return parseSessions(ran.stdout)
 }
 
+// Each session hears only of its own answers, so they share what they hear through this file. The menu
+// bar app reads it too. Only on a Mac, where home folders are in /Users.
+const limitsPath = async ($: EngineInterface) => {
+  const home = (await $.env.get('HOME').catch(() => '')) ?? ''
+  return home.startsWith('/Users/') ? `${home}/Library/Application Support/Claude Sessions/limits.json` : ''
+}
+const readLimits = async ($: EngineInterface) => {
+  const path = await limitsPath($)
+  // There is no file before the first answer.
+  return path === '' ? {} : parseLimits(await $.fs.read(path).catch(() => ''))
+}
+
 let reading: Promise<void> | undefined
 let triedAt = -Infinity
 
@@ -50,13 +62,14 @@ const readAll = async ($: EngineInterface) => {
     await update($, board, last => ({ ...last, problem }))
     return
   }
+  const limits = await readLimits($)
   const now = await $.clock.now()
   const rows = merge(
     listed.status === 'fulfilled' ? listed.value : [],
     collected.status === 'fulfilled' ? collected.value : [],
     now,
   )
-  await update($, board, () => ({ rows, readAt: now, isPartial: listed.status === 'rejected', problem: '' }))
+  await update($, board, () => ({ rows, limits, readAt: now, isPartial: listed.status === 'rejected', problem: '' }))
 }
 
 // Never two reads at once: whoever asks during one waits for it.
@@ -84,12 +97,22 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.measure', async ($, e, next) => {
+    const path = e.rateLimits.length > 0 ? await limitsPath($) : ''
+    if (path !== '') {
+      const limits = withReadings(await readLimits($), e.rateLimits, await $.clock.now())
+      // Without the file only the limits are missing, so nothing else may fail with it.
+      await $.fs.write(path, JSON.stringify(limits)).catch(() => undefined)
+    }
+    return next(e)
+  })
+
   on('command.run', { command: 'sessions' }, async $ => {
     if ((await $.session.surfaces()).includes('terminal')) {
       await refresh($)
-      const { rows, readAt, problem } = await read($, board)
+      const { rows, limits, readAt, problem } = await read($, board)
       // It quotes other sessions, so it is for the person alone and not for Claude in this one.
-      return { text: problem ? `Couldn't read your sessions: ${problem}` : asText(rows, readAt), isTextDisplayOnly: true }
+      return { text: problem ? `Couldn't read your sessions: ${problem}` : asText(rows, limits, readAt), isTextDisplayOnly: true }
     }
 
     await $.ui.open({ id: PANE, title: TITLE })
@@ -100,7 +123,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const { rows, readAt, isPartial, problem } = await read($, board)
+    const { rows, limits, readAt, isPartial, problem } = await read($, board)
     const { headline, summary } = headlineOf(rows)
 
     const open = async (row: Row) => {
@@ -203,6 +226,17 @@ export const register: Register = on => {
             {isPartial && caption("Cloud sessions can't be read right now.")}
           </Box>
         )}
+        {limitsOf(limits, readAt).map(limit => (
+          <Box flexDirection="column">
+            <Box justifyContent="space-between" gap={1}>
+              <Text size="caption">{limit.title}</Text>
+              <Text size="caption" color={limit.isHigh ? 'warning' : undefined} dimColor={!limit.isHigh}>{limit.about}</Text>
+            </Box>
+            <Box backgroundColor="promptBorder" height={0.3}>
+              <Box backgroundColor={limit.isHigh ? 'warning' : 'claude'} width={`${limit.width}%`} height={0.3} />
+            </Box>
+          </Box>
+        ))}
         {GROUPS.map(group => {
           const mine = rows.filter(row => row.group === group.id)
           if (mine.length === 0) return null
