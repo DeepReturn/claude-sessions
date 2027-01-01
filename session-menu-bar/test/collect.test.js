@@ -458,13 +458,16 @@ test('shows the start of what Claude last said, as plain text, once it does not 
   assert.equal([...said('\u{1F600}'.repeat(400))].length, 200)
 })
 
+// Puts the call of a tool before each result, as in a real transcript.
+const steps = rows => rows.flatMap(row => (row.message.content[0].type === 'tool_result' ? [use('Bash'), row] : [row]))
+
 test('says that the last steps failed, from three in a row', () => {
-  const trouble = rows => one({}, [use('Bash'), ...rows]).trouble
+  const trouble = rows => one({}, steps(rows)).trouble
   const ok = result('none')
   assert.equal(trouble([failed(), failed()]), '')
   assert.equal(trouble([failed(), failed(), failed()]), 'The last 3 steps failed')
-  assert.equal(trouble([ok, failed(), failed(), prompt('Go on'), failed(), text('Hm'), failed()]), 'The last 4 steps failed')
-  assert.equal(one(idle, [failed(), failed(), failed(), text('I give up')]).trouble, 'The last 3 steps failed')
+  assert.equal(trouble([ok, failed(), failed(), failed(), text('Hm'), failed()]), 'The last 4 steps failed')
+  assert.equal(one(idle, steps([failed(), failed(), failed(), text('I give up')])).trouble, 'The last 3 steps failed')
   assert.equal(trouble([failed(), failed(), failed(), ok]), '')
   assert.equal(trouble([failed(), failed(), ok, failed()]), '')
   // That the person said no is neither a failure nor a success.
@@ -488,10 +491,10 @@ test('shows what an agent said at its end, and that its last steps failed', () =
   const handback = message => [text('I will report'), use('SubagentHandback', { message }, { call: 'c1' }), result('c1')]
   assert.equal(agentsOf(handback('## Report\nAll\u202e three pass.'))[0].said, 'Report All three pass.')
   for (const odd of ['', ' ', 5, undefined]) assert.equal(agentsOf(handback(odd))[0].said, 'I will report')
-  const [working] = agentsOf([text('I will look'), failed(), failed(), failed(), use('Read')])
+  const [working] = agentsOf([...steps([text('I will look'), failed(), failed(), failed()]), use('Read')])
   assert.deepEqual([working.isWorking, working.said, working.trouble], [true, '', 'The last 3 steps failed'])
-  assert.equal(agentsOf([failed(), failed(), failed(), text('I give up')])[0].trouble, 'The last 3 steps failed')
-  assert.equal(agentsOf([failed(), failed(), failed(), result('none'), text('Done')])[0].trouble, '')
+  assert.equal(agentsOf(steps([failed(), failed(), failed(), text('I give up')]))[0].trouble, 'The last 3 steps failed')
+  assert.equal(agentsOf(steps([failed(), failed(), failed(), result('none'), text('Done')]))[0].trouble, '')
   // An agent of which nothing can be read.
   const [unread] = one({}, [use('Agent')], mac => { mac.files[mac.transcript('cli-1', [use('Read')], { agent: 'a1' })].isLocked = true }).agents
   assert.deepEqual([unread.said, unread.trouble], ['', ''])
@@ -517,4 +520,16 @@ test('says when the transcript of a session last got an entry', () => {
   // A working agent has it as `at`, whenever its file was last written.
   const agent = [prompt('Build it', { timestamp: time(20 * MIN) }), use('Bash', {}, { ago: 9 * MIN })]
   assert.deepEqual(agentsOf(agent, { at: NOW - 2 * MIN }).map(one => [one.isWorking, one.at]), [[true, NOW - 9 * MIN]])
+})
+
+test('tools called together fail as one step, and a new request starts afresh', () => {
+  const calls = ['a', 'b', 'c'].map(call => use('Read', {}, { call }))
+  for (const row of calls) row.message.id = calls[0].message.id
+  assert.equal(one({}, [...calls, failed('a'), failed('b'), failed('c')]).trouble, '')
+
+  const three = steps([failed('d'), failed('e'), failed('f')])
+  assert.equal(one({}, three).trouble, 'The last 3 steps failed')
+  const again = one({}, [...three, prompt('Try another way', { origin: { kind: 'human' } })])
+  assert.equal(again.trouble, '')
+  assert.equal(again.asked, 'Try another way')
 })
