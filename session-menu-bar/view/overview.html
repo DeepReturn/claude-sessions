@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Claude Sessions</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: #f7f6f3; --card: #fff; --edge: #00000014; --ink: #24211d; --soft: #6b655d;
+    --live: #c2552f; --need: #8a5a00; --need-ground: #fff3d6; --need-edge: #e9c97a; --done: #3c7a4b; --quiet: #b9b2a7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #211f1d; --card: #2d2a27; --edge: #ffffff14; --ink: #f1ede6; --soft: #aaa298;
+      --live: #ee8a62; --need: #f2c35c; --need-ground: #3a301b; --need-edge: #6b5526; --done: #7cc08d; --quiet: #6d665d;
+    }
+  }
+  * { box-sizing: border-box; margin: 0 }
+  html, body { height: 100% }
+  body { font: 13px/1.4 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--ground); display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; cursor: default }
+  button { font: inherit; color: inherit; background: none; border: 0; text-align: left; padding: 0 }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 2px }
+  .num { font-variant-numeric: tabular-nums }
+  .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+
+  header { padding: 18px 18px 14px }
+  h1 { font-size: 22px; line-height: 1.2; font-weight: 650; letter-spacing: -.01em }
+  header p { color: var(--soft); margin-top: 2px }
+  /* One light for each agent, kept together by session. */
+  .lights { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px }
+  .lights:empty { display: none }
+  .lights span { display: flex; gap: 4px }
+  .light { width: 9px; height: 9px; border-radius: 50%; background: var(--quiet); flex: none }
+  .light.working { background: var(--live) }
+  .light.needs { background: var(--need) }
+  .light.finished { background: var(--done) }
+  .light.background { background: none; border: 2px solid var(--live) }
+  @media (prefers-reduced-motion: no-preference) {
+    .light.working { animation: breathe 2.4s ease-in-out infinite }
+    @keyframes breathe { 50% { opacity: .45 } }
+  }
+
+  main { flex: 1; overflow-y: auto; padding: 0 12px 12px }
+  section + section { margin-top: 16px }
+  h2 { font-size: 12px; font-weight: 600; color: var(--soft); padding: 0 6px 6px }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; overflow: hidden }
+  .card + .card { margin-top: 8px }
+  .needs .card { background: var(--need-ground); border-color: var(--need-edge) }
+  .row { display: block; width: 100%; padding: 10px 12px }
+  button.row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent) }
+  .line { display: flex; align-items: baseline; gap: 8px }
+  .line > :first-child { flex: 1 }
+  .title { font-weight: 600; font-size: 14px }
+  .time, .meta { color: var(--soft); font-size: 12px }
+  .time { flex: none }
+  .question { margin: 4px 0 }
+  .doing { color: var(--live); margin: 2px 0 }
+  .open { color: var(--need); font-weight: 600; flex: none }
+  .agents { list-style: none; padding: 0 12px 8px 12px }
+  .agents li { display: grid; grid-template-columns: 9px 1fr auto; column-gap: 9px; padding: 6px 0; border-top: 1px solid var(--edge) }
+  .agents .light { margin-top: 5px }
+  .agents .meta { grid-column: 2 }
+  .agents .is-done { color: var(--soft) }
+  .plain .card + .card { margin: 0; border-top: 0; border-radius: 0 }
+  .empty { text-align: center; color: var(--soft); padding: 56px 24px }
+  .problem { margin: 0 6px 12px; color: var(--need) }
+
+  footer { border-top: 1px solid var(--edge); padding: 10px 18px; display: flex; align-items: center; justify-content: space-between }
+  label { display: flex; align-items: center; gap: 8px }
+  input { accent-color: var(--live) }
+  footer button { color: var(--soft); padding: 2px 4px }
+  footer button:hover { color: var(--ink) }
+</style>
+</head>
+<body>
+<header><h1 id="headline"></h1><p id="summary"></p><div class="lights" id="lights" aria-hidden="true"></div></header>
+<main id="list"></main>
+<footer>
+  <label><input type="checkbox" id="notify"> Notify me when a session needs me</label>
+  <button id="quit">Quit</button>
+</footer>
+<script>
+const GROUPS = [['needs', 'Needs you'], ['working', 'Working'], ['background', 'Still running in the background'], ['finished', 'Finished in the last 10 min']]
+const send = (name, value) => window.webkit?.messageHandlers?.app?.postMessage({ name, value })
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+
+// Text goes in through textContent alone: titles and questions are not ours.
+function el(tag, className, ...inside) {
+  const one = document.createElement(tag)
+  if (className) one.className = className
+  one.append(...inside.filter(Boolean))
+  return one
+}
+function span(ms) {
+  const min = Math.floor(ms / 60000)
+  if (min < 1) return 'now'
+  if (min < 60) return min + ' min'
+  return min < 1440 ? Math.floor(min / 60) + ' h' : Math.floor(min / 1440) + ' d'
+}
+const tokens = n => (n ? Math.round(n / 1000) + 'k tokens' : '')
+
+function agentRow(agent, now) {
+  return el('li', agent.isWorking ? '' : 'is-done',
+    el('span', 'light ' + (agent.isWorking ? 'working' : 'finished')),
+    el('span', 'cut', agent.title),
+    el('span', 'time num', agent.isWorking ? span(now - agent.startedAt) : 'done'),
+    el('span', 'meta cut', [agent.type, agent.doing].filter(Boolean).join(' · ')))
+}
+
+function card(one, now) {
+  const isNeeds = one.group === 'needs'
+  const meta = [one.project, one.branch, one.where !== 'Claude app' && one.where, one.model, tokens(one.contextTokens)].filter(Boolean).join(' · ')
+  const row = el(one.opens ? 'button' : 'div', 'row',
+    el('div', 'line', el('span', 'title cut', one.title), el('span', 'time num', span(now - (one.group === 'working' ? one.startedAt : one.at)))),
+    one.question && el('div', 'question', one.question),
+    one.group === 'working' && one.doing && el('div', 'doing cut', one.doing),
+    el('div', 'line', el('span', 'meta cut', meta), isNeeds && one.opens ? el('span', 'open', 'Answer') : ''))
+  if (one.opens) row.onclick = () => send('open', one.opens)
+  const list = one.agents.length ? el('ul', 'agents', ...one.agents.map(agent => agentRow(agent, now))) : ''
+  return el('div', 'card', row, list)
+}
+
+function render(data) {
+  const { now, sessions } = data
+  const working = one => (one.group === 'working' ? 1 : 0) + one.agents.filter(agent => agent.isWorking).length
+  const agents = sessions.reduce((sum, one) => sum + working(one), 0)
+  const busy = sessions.filter(working).length
+  const needs = sessions.filter(one => one.group === 'needs').length
+  document.getElementById('headline').textContent = agents ? plural(agents, 'agent') + ' working' : needs ? plural(needs, 'session') + (needs === 1 ? ' needs you' : ' need you') : 'All quiet'
+  document.getElementById('summary').textContent = [
+    agents && 'in ' + plural(busy, 'session'), agents && needs && needs + (needs === 1 ? ' needs you' : ' need you'),
+    !agents && !needs && 'Nothing is running, and nothing needs you.'].filter(Boolean).join(' · ')
+  document.getElementById('lights').replaceChildren(...sessions.map(one => el('span', '',
+    el('i', 'light ' + one.group), ...one.agents.filter(agent => agent.isWorking).map(() => el('i', 'light working')))))
+  const list = document.getElementById('list')
+  const top = list.scrollTop
+  list.replaceChildren(...[
+    data.problem && el('p', 'problem', data.problem),
+    ...GROUPS.map(([group, title]) => {
+      const mine = sessions.filter(one => one.group === group)
+      return mine.length ? el('section', group, el('h2', '', title), ...mine.map(one => card(one, now))) : ''
+    }),
+  ].filter(Boolean))
+  list.scrollTop = top
+  document.getElementById('notify').checked = data.notifies
+}
+document.getElementById('notify').onchange = event => send('notify', event.target.checked)
+document.getElementById('quit').onclick = () => send('quit')
+</script>
+</body>
+</html>
