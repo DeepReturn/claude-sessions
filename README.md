@@ -4,9 +4,13 @@
 
 See what Claude is doing at a glance: how many agents are working, on what, and which sessions need you.
 
-![The overview in light and dark: 5 agents working in 2 sessions, 2 need you, then each session with its agents](docs/overview.png)
+<img src="docs/demo.gif" alt="A session stops to ask something and moves to the top of the overview. Clicking a session shows what was asked and what each agent is doing" width="420">
 
-The sessions in the picture are made up.
+It follows your Mac's light or dark mode:
+
+![The overview in light and dark: 20 agents working in 8 sessions, 2 need you](docs/overview.png)
+
+The sessions in the pictures are made up.
 
 There are two parts. Each works alone, but the menu bar app shows your session and weekly limit only with the panel installed.
 
