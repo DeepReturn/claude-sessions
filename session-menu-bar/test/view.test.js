@@ -30,7 +30,7 @@ function view(name, options, run = options) {
   test(name, async t => {
     const { browser, missing } = await (launched ||= launch())
     if (missing) return t.skip(missing)
-    const context = await browser.newContext({ viewport: { width: 420, height: 640 }, ...(run === options ? {} : options) })
+    const context = await browser.newContext({ viewport: { width: 420, height: 690 }, ...(run === options ? {} : options) })
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
@@ -112,7 +112,7 @@ view('without sessions, explains what will show up', async page => {
   assert.ok(await page.isVisible('#empty'))
 })
 
-view('the made-up sessions: 8 sessions and 20 agents in one view of 420 by 640, without scrolling', async page => {
+view('the made-up sessions: 8 sessions and 20 agents in one view of 420 by 690, without scrolling', async page => {
   await page.evaluate(data => render(data), demo(NOW))
   assert.equal(await page.textContent('#headline'), '20 agents working')
   assert.equal(await page.textContent('#summary'), '8 sessions · 2 need you')
@@ -128,7 +128,34 @@ view('the made-up sessions: 8 sessions and 20 agents in one view of 420 by 640, 
     return { rows: count('.row'), agents: count('.row:not(.open) .pips .pip') + count('.row.open .agents li'), over: count('.pips em'), strips: count('.strip') }
   })
   assert.deepEqual(seen, { rows: 8, agents: 20, over: 0, strips: 8 })
-  assert.ok(await page.locator('footer').evaluate(one => one.getBoundingClientRect().bottom <= 640))
+  assert.ok(await page.locator('footer').evaluate(one => one.getBoundingClientRect().bottom <= 690))
+  await fits(page)
+})
+
+view('the limits: how much is used and when each resets, a warning from 80 %, and nothing while unknown', async page => {
+  const limits = (session, week) => show(page, [], { limits: { five_hour: session, seven_day: week } })
+  const shown = () => page.locator('#limits > *').evaluateAll(all => all.map(one => [one.innerText.replace(/\s+/g, ' '), one.querySelector('i').style.width, one.className, one.title]))
+  await limits({ percent: 41.6, resetsAt: NOW + 130 * MIN, at: NOW - 7 * MIN }, { percent: 80, resetsAt: NOW + 75 * 60 * MIN, at: NOW })
+  assert.deepEqual(await shown(), [
+    ['Session limit 42% used resets in 2 h 10 min', '42%', '', 'As of 7 min ago'],
+    ['Weekly limit 80% used resets in 3 days', '80%', 'high', 'As of just now'],
+  ])
+  await fits(page)
+  // After the reset nobody knows how much is used until Claude answers again.
+  await limits({ percent: 90, resetsAt: NOW, at: NOW - 60 * MIN }, { percent: 104, resetsAt: NOW + 1000 })
+  assert.deepEqual(await shown(), [
+    ['Session limit was reset', '0%', '', 'As of 1 h ago'],
+    ['Weekly limit 104% used resets in 1 min', '100%', 'high', ''],
+  ])
+  await limits(undefined, { percent: 5 })
+  assert.deepEqual(await shown(), [['Weekly limit 5% used', '5%', '', '']])
+  for (const odd of [undefined, null, 'x', {}, { five_hour: null }, { five_hour: { percent: '<b>9' } }]) {
+    await show(page, [], { limits: odd })
+    assert.equal(await page.isVisible('#limits'), false)
+  }
+  assert.equal(await page.isVisible('#hint'), false)
+  await show(page, [], { limits: null, limitsHint: 'To see your session and weekly limit here, install the Claude Sessions panel.' })
+  assert.equal(await page.isVisible('#hint'), true)
   await fits(page)
 })
 
@@ -202,7 +229,7 @@ view('30 sessions with 48 agents: one line for each that works, the quiet ones b
   await fits(page)
   assert.ok(await overflow(page) > 0)
   assert.ok(await page.evaluate(() => document.getElementById('list').clientHeight > 300), 'the list keeps most of the room')
-  assert.ok(await page.locator('footer').evaluate(one => one.getBoundingClientRect().bottom <= 640))
+  assert.ok(await page.locator('footer').evaluate(one => one.getBoundingClientRect().bottom <= 690))
   // One that warns keeps its second line, and so does the one that is open.
   await show(page, many.map((one, i) => (i === 1 ? { ...one, trouble: 'The last 3 steps failed' } : one)))
   assert.deepEqual(await page.locator('.working .l2:visible').allInnerTexts(), ['The last 3 steps failed'])

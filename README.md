@@ -12,7 +12,7 @@ It follows your Mac's light or dark mode:
 
 The sessions in the pictures are made up.
 
-There are two parts. They don't depend on each other, so install one or both.
+There are two parts. Each works alone, but the menu bar app shows your session and weekly limit only with the panel installed.
 
 | Part | Where it shows | Folder |
 | --- | --- | --- |
@@ -59,6 +59,8 @@ With 10 or more sessions, the quiet ones go behind a button such as **7 quiet se
 
 A session you have opened but not answered stays among those that need you for 24 hours after its last activity.
 
+At the bottom is how much of your session limit and weekly limit is used, and when each resets. This needs the [panel](#panel): Claude Code tells it the numbers after each answer, and it passes them on. So they are as of the last answer in a session that started after you installed the panel, and don't include what you have used elsewhere since. Without a Claude subscription there are none.
+
 To start it at login, add it in System Settings > General > Login Items.
 
 **Uninstall:** click Quit in the overview, then delete `~/Applications/Claude Sessions.app`. Remove it from Login Items if you added it.
@@ -82,12 +84,15 @@ claude plugin uninstall session-board
 claude plugin marketplace remove claude-sessions
 ```
 
+Then delete `~/Library/Application Support/Claude Sessions`, where it keeps your limits.
+
 ## What it reads
 
-Both parts send nothing and don't change your Claude files. The only thing the menu bar app stores is whether notifications are on. They read:
+Both parts send nothing and don't change your Claude files. The menu bar app stores only whether notifications are on. The panel stores only how much of your limits is used, in `~/Library/Application Support/Claude Sessions/limits.json`. They read:
 
 - `~/.claude/sessions` and `~/Library/Application Support/Claude/claude-code-sessions`: your sessions, their titles and whether they wait for you
 - `~/.claude/projects`: the end of the transcripts of sessions that are open, to show what you asked, what Claude said last, and what each session and agent is doing
+- `~/.claude/plugins/installed_plugins.json`: whether the panel is installed, as the menu bar app needs it to show your limits
 - the list of running processes (`ps`), to find background work and the app a session runs in
 
 The panel also asks the desktop app for its session list. Clicks use the macOS `open` command.
